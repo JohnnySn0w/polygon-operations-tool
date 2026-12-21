@@ -178,7 +178,11 @@ static void row(const char *title,const char *copy,int id,const char *action){
         }
     }
 }
+#include "terminal.h"
+enum { REHEARSE=90, SAMPLE_CODE, CLEAR_CODE, VALIDATE_CODE, KEEP_ID, NEW_ID,
+       RUN_DEMO, FAIL_DEMO, DROP_DEMO, RETRY_DEMO, PREVIOUS_STEP };
 #include "firmware.h"
+#include "rehearsal.h"
 static void kit_status(void){
     static char detail[150];
     Clay_Color color=sub;
@@ -207,12 +211,17 @@ static void content(void){
         label(ui.page==LIBRARY?"Tool library":ui.page==DEVICES?"Devices":
               ui.page==DETAILS?tools[ui.selected].name:ui.page==SETUP?"Portable kit":
               ui.page==PREFLIGHT?"USB DFU check":
-              ui.page==SERIAL_SETUP?"Serial setup":
+              ui.page==SERIAL_SETUP?"Serial setup":ui.page==CONSOLE?"Serial terminal":
+              ui.page==REHEARSE?"Multisensor rehearsal":
               ui.page==FAMILIES?"Identify your enLink":ui.page==VARIANTS?family_names[family]:
               variants[selection].label,30,true,ink);
         spacer();
+        if(ui.page==LIBRARY) button(CONSOLE,"Terminal",118,SECONDARY);
         if(ui.page==LIBRARY||ui.page==DEVICES)
             button(SIMULATE,ui.simulation?"End simulation":"Simulate USB",144,ui.simulation?PRIMARY:PLAIN);
+        else if(ui.page==CONSOLE) button(terminal_origin==LIBRARY?REFRESH:SERIAL_SETUP,
+            terminal_origin==LIBRARY?"Back to tools":"Serial setup",144,SECONDARY);
+        else if(ui.page==REHEARSE) button(PREVIOUS_STEP,practice.step?"Previous":"Back to image",150,SECONDARY);
         else if(ui.page==PREFLIGHT || ui.page==SERIAL_SETUP) button(RECHECK,"Back to image",150,SECONDARY);
         else {
             if(ui.page==REVIEW && family!=MULTI) button(FAMILY+family,"Change model",138,SECONDARY);
@@ -267,6 +276,8 @@ static void content(void){
     else if(ui.page==REVIEW) review_view();
     else if(ui.page==PREFLIGHT) preflight_view();
     else if(ui.page==SERIAL_SETUP) serial_view();
+    else if(ui.page==CONSOLE) console_view();
+    else if(ui.page==REHEARSE) practice_view();
     else{
         int i=ui.selected;
         row("Availability",status(i),0,NULL);
@@ -330,7 +341,9 @@ static int dispatch(int id){
     else if(id==VERIFY_KIT && ui.page==SETUP && kit.state!=KIT_BUSY && !ui.testing){
         kit=(KitReport){.state=KIT_BUSY};
         return CHECK_KIT;
-    }else if(id==SERIAL_SETUP && ui.page==REVIEW && family!=MULTI) ui.page=SERIAL_SETUP;
+    }else if(id==SERIAL_SETUP && (ui.page==REVIEW || ui.page==CONSOLE) && family!=MULTI) ui.page=SERIAL_SETUP;
+    else if(id>=CONSOLE && id<=NEWER_OUTPUT) return console_action(id);
+    else if(id>=REHEARSE && id<=PREVIOUS_STEP) practice_action(id);
     else if(id==OPEN_TERMINAL && ui.page==SERIAL_SETUP && terminal_present() && !ui.simulation && !ui.testing){
         if(terminal_pid) strcpy(message,"PuTTY is already open");
         else if(start_tool(terminal_path(),&terminal_pid,NULL)){
@@ -371,6 +384,8 @@ static int dispatch(int id){
     return 0;
 }
 static int update(Request q){
+    static bool tab_focus;
+    int previous=ui.page;
     ui.tray=q.tray;
     int flags=PAINT;
     int old=ui.device;
@@ -394,25 +409,62 @@ static int update(Request q){
         children[j]=0;
         snprintf(message,sizeof(message),"%s closed",tools[j].name);
     }
-    if(q.event==MOVE){
+    if(q.event==PORT_EVENT){
+        port_response(q.port);
+        if(q.port.kind==PORT_DATA && q.x) flags=0;
+    }else if(q.event==TEXT_EVENT || q.event==ERASE_CHAR){
+        tab_focus=false;
+        ui.focus=0;
+        if(ui.page==REHEARSE && practice.step==SCAN_LABEL){
+            if(q.event==ERASE_CHAR && practice.code[0]) practice.code[strlen(practice.code)-1]=0;
+            else if(q.event==TEXT_EVENT)
+                for(int i=0;i<q.port.length && i<(int)sizeof(q.port.data);i++) type_code(q.port.data[i]);
+        }else if(ui.page==CONSOLE && can_type()){
+            size_t n=strlen(console.input);
+            if(q.event==ERASE_CHAR && n) console.input[n-1]=0;
+            if(q.event==TEXT_EVENT) for(int i=0;i<q.port.length && i<(int)sizeof(q.port.data);i++){
+                char c=q.port.data[i];
+                if(c>=32 && c<127 && n+1<sizeof(console.input)) console.input[n++]=c;
+                else console.rejected=true;
+            }
+        }
+    }else if(q.event==MOVE){
         int id=hit(q.x,q.y);
+        tab_focus=false;
         flags=(id!=ui.focus?PAINT:0)|(id?HAND:0);
         ui.focus=id;
     }else if(q.event==TAB && ui.count){
+        tab_focus=true;
         int j=0;
         while(j<ui.count && ui.controls[j]!=ui.focus) j++;
         if(j==ui.count && q.x>=0) j=-1;
         ui.focus=ui.controls[(j+(q.x<0?-1:1)+ui.count)%ui.count];
     }else if(q.event==CLICK || q.event==ENTER){
-        flags|=dispatch(q.event==CLICK?hit(q.x,q.y):ui.focus);
+        int id=q.event==CLICK?hit(q.x,q.y):ui.focus;
+        if(q.event==ENTER && !tab_focus){
+            if(ui.page==CONSOLE && can_type()) id=SEND_LINE;
+            if(ui.page==REHEARSE) id=practice.step==SCAN_LABEL?VALIDATE_CODE:0;
+        }
+        tab_focus=false;
+        flags|=dispatch(id);
     }else if(q.event==HOME) dispatch(LIBRARY);
-    else if(q.event==BACK) dispatch(ui.page==PREFLIGHT || ui.page==SERIAL_SETUP?RECHECK:ui.page==REVIEW && family!=MULTI?FAMILY+family:ui.page==VARIANTS?TOOL+2:LIBRARY);
+    else if(q.event==BACK) dispatch(ui.page==CONSOLE?terminal_origin:ui.page==REHEARSE?PREVIOUS_STEP:
+        ui.page==PREFLIGHT || ui.page==SERIAL_SETUP?RECHECK:ui.page==REVIEW && family!=MULTI?FAMILY+family:ui.page==VARIANTS?TOOL+2:LIBRARY);
     else if(q.event==USB && !ui.simulation && (ui.device & ~old & USB_FAMILIES)){
-        if(ui.page==FAMILIES || ui.page==VARIANTS || ui.page==REVIEW || ui.page==PREFLIGHT || ui.page==SERIAL_SETUP)
+        if(ui.page==FAMILIES || ui.page==VARIANTS || ui.page==REVIEW || ui.page==PREFLIGHT || ui.page==SERIAL_SETUP ||
+           ui.page==CONSOLE || ui.page==REHEARSE)
             strcpy(message,"USB change  /  See Devices");
         else dispatch(DEVICES);
         flags|=ALERT;
     }
+    if(previous==CONSOLE && (ui.page!=CONSOLE || (flags&HIDE))){
+        if(!console.demo) flags|=port_action(PORT_CLOSE);
+        memset(&console,0,sizeof(console));
+        if(ui.page==CONSOLE) ui.page=terminal_origin;
+    }
+    if(previous==REHEARSE && (ui.page!=REHEARSE || (flags&HIDE))) reset_practice();
+    if((ui.page==CONSOLE && can_type()) || (ui.page==REHEARSE && practice.step==SCAN_LABEL))
+        flags|=TEXT_MODE;
     if(flags&PAINT) draw();
     return flags;
 }

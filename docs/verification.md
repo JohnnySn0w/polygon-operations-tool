@@ -1,5 +1,14 @@
 # Proof of concept verification
 
+## Terminal and multisensor lab build
+
+The dist-lab launcher SHA-256 was `cc13c0655241658d973cd9427c37c9aea65ae5b3216c9e025123ce859d563010`. Polygon-Operations-Lab.zip measured 151,410,671 bytes with SHA-256 `9e5d2e754ef3cc2a29ed87fea2ee59b2f2b288644699970e025f910fbf2660ef`.
+
+* A fresh extraction passed the firmware comparison, kit verifier, DFU fixture, navigation, rendering and 20-frame SDL smoke tests on Windows and Ubuntu under WSL. The hidden windows exercised terminal and practice label text events.
+* Run `./scripts/test-serial.ps1` to reproduce the native duplex, port-name guard, read, write and disconnect checks. A Windows named pipe exercised byte transfer. A Linux pseudo-terminal also exercised the actual open, raw 115200 8N1 settings and terminal close path. No Windows COM driver or physical device was exercised.
+* The core tests covered simulation isolation, CRLF, overflow, scrollback, exit cleanup, short and long practice labels, extra Enter, both job paths, memory-copy comparison and simulated interruption. An altered ELF in a separate disposable kit stopped at Review and offered only Recheck.
+* Windows and Ubuntu `tests/cube_payload.py` exercised optional payload handling using synthetic files. The real CubeProgrammer release, physical barcode scanner, bootloader transitions and commissioning procedure remain unverified.
+
 ## Offline bench build
 
 The dist-bench launcher SHA-256 was `336be0b2d6a8e8c4970d9f919b0e379fc8848ff71b9216c6fc0c0bec3872603f`. Polygon-Operations-Bench.zip measured 151,379,244 bytes with SHA-256 `9d0feab292dd8c9d49a18e16d3fce8ad093c228a0a4d94dde1dc103d4815054f`.

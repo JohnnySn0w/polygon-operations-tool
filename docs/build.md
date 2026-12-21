@@ -39,6 +39,20 @@ The CLI must be named STM32_Programmer_CLI.exe on Windows or STM32_Programmer_CL
 
 The CLI runs without a shell. The scan sends no firmware path, connect, read-memory, erase or write command. Verify drivers on Windows and USB access on Ubuntu. The launcher does not elevate permissions. A successful scan establishes only that the CLI reported a DFU interface.
 
+## Integrated terminal
+
+Choose **Terminal** in the library or in Synetica serial setup. Each session starts with a virtual device. Try `help`, `status` or `version` and press Enter. These commands are examples for the demo. Use the device-specific service procedure on real equipment.
+
+Outside USB simulation, **List ports** enumerates Windows COM ports or Linux ttyACM and ttyUSB devices. Choose **Next port** to cycle through them. Close competing tools and verify the intended port before **Connect**. Opening a port can reset some boards. The terminal uses 115200 baud, eight data bits, no parity, one stop bit and no flow control. Use **CR** to cycle through CR, LF, CR + LF and Raw. Raw omits the line ending. Press Enter or **Send** to transmit. **Disconnect** or leave the page to close the connection.
+
+Use up to 42 printable ASCII characters per send. **Clear** discards input and scrollback. **Older** and **Newer** move through up to 128 lines. Avoid entering join keys. Sessions are not saved. Use a suitable external terminal for binary protocols, ANSI emulation or different line settings.
+
+## Multisensor practice
+
+Open **Multisensor Firmware → Review → Rehearse**. Use the sample or type a practice label and press Enter. A keyboard-style scanner can send the same input. The rehearsal accepts six hexadecimal digits or a 16-digit DevEUI, using its final six digits for the job. This is a training assumption based on the older workflow.
+
+Choose **Upgrade** to preserve an identity or **New unit** to review the provisioning path with a placeholder. Review checks the US ELF again before each run. **Run rehearsal** copies the ELF in memory and compares the bytes. **Verify failure** changes a byte of the temporary copy. **Probe lost** stops halfway through. No board, device memory or EEPROM is involved. The wizard creates no keys or real identities. Start another label or leave to clear the practice data.
+
 ## Serial setup
 
 On the Synetica image review screen choose **Serial setup**. The bench kit includes the [standalone Windows PuTTY 0.85 release](https://www.chiark.greenend.org.uk/~sgtatham/putty/releases/0.85.html) and notices/PuTTY.txt. On Ubuntu the launcher checks tools/linux/putty/putty and /usr/bin/putty. The Linux terminal is optional and supplied separately.
@@ -63,18 +77,26 @@ wsl.exe -d Ubuntu --exec bash scripts/core.sh
 wsl.exe -d Ubuntu --exec python3 scripts/package.py
 ```
 
-For the private review build set POLYGON_DIST to dist-bench before building. Replace the final packaging command with the following commands. Use the original reviewed ZIP. Keep it outside the checkout and the portable directory.
+For the private review build set POLYGON_DIST to dist-lab before building. Replace the final packaging command with the following commands. Use the original reviewed ZIP. Keep it outside the checkout and the portable directory.
 
 ```powershell
 $source = (wsl.exe -d Ubuntu --exec wslpath -u "$HOME/Downloads/Firmware_Production.zip").Trim()
 wsl.exe -d Ubuntu --exec python3 scripts/firmware.py --import-zip "$source"
 if ($LASTEXITCODE) { throw "Firmware intake failed" }
 ./scripts/test-cube.ps1 -Kit $env:POLYGON_DIST
+./scripts/test-serial.ps1
+wsl.exe -d Ubuntu --exec python3 tests/cube_payload.py
 ./scripts/test.ps1 -Kit $env:POLYGON_DIST
 wsl.exe -d Ubuntu --exec python3 scripts/package.py --review-source "$source"
 ```
 
-This creates Polygon-Operations-Bench.zip. Packaging also stages the guide and SHA256SUMS. Repackage after each change or add `--stage-only` to regenerate the local kit without writing a ZIP. Use `scripts/firmware.py --verify <source-zip> --kit <extracted-directory>` with Python 3 to compare an extracted copy. Updating the catalog in scripts/firmware.py requires a fresh review and a core rebuild. The build generates the C table from that same catalog. There is no runtime Python dependency.
+This creates Polygon-Operations-Lab.zip. Packaging also stages the guide and SHA256SUMS. Repackage after each change or add `--stage-only` to regenerate the local kit without writing a ZIP. Use `scripts/firmware.py --verify <source-zip> --kit <extracted-directory>` with Python 3 to compare an extracted copy. Updating the catalog in scripts/firmware.py requires a fresh review and a core rebuild. The build generates the C table from that same catalog. There is no runtime Python dependency.
+
+### Optional CubeProgrammer payload
+
+This ZIP uses an external CubeProgrammer installation for live DFU listing. The supplied archive only contained a legacy Windows 2.7.0 installer. Before bundling a release, review [ST's SLA0048](https://www.st.com/resource/en/license/SLA0048_STM32CubeProg.pdf) and the [release-specific materials](https://www.st.com/en/development-tools/stm32cubeprog.html). Check the ST processor restriction, reproduce required copyright, conditions and disclaimer, and review third-party and open-source requirements.
+
+Prepare a clean platform directory with bin/STM32_Programmer_CLI (with .exe on Windows), all required runtime files and notices. The entire tree will be copied. Keep user data out of it. Before packaging run `python3 scripts/cube_payload.py windows <reviewed-folder> --release <x.y.z> --notice <relative-licence-path> --kit dist-lab`. Repeat --notice for each required file. For Linux select linux and preserve executable permissions. Use a fresh kit for updates. The script rejects symlinks and records file hashes. Packaging rechecks that inventory. The hashes detect changes after staging. They cannot establish provenance, legal compliance or compatibility. Check the CLI on a clean machine separately.
 
 The dependency script verifies pinned downloads. The unpack step creates a dedicated Linux compiler cache and records its path in .cache/ccdir. Localize converts only the cached build tools to ELF so WSL does not invoke Windows for the compiler. Repeat these steps only after changing the compiler or losing its cache. Run core.sh again after editing layout or policy, and desktop.ps1 after changing SDL or OS code. Rebuild both sides after a wire format change.
 
@@ -86,7 +108,7 @@ The GUI build requests the Windows subsystem from Cosmopolitan through GetMessag
 
 * **--test** checks ten viewport sizes, action hit boxes, VID/PID mapping, the arrival policy, simulated navigation, suppression of real tool starts and a child process that checks its working directory.
 * **--smoke** starts the desktop helper with a hidden SDL window, inventories USB identifiers, attempts to construct a tray menu, resizes twice and checks pixels on all four output edges. No firmware or hardware commands are sent.
-* **--snapshot library 1366x768** writes preview.png beside the executable using the actual Clay renderer. The view can also be devices, package, synetica, models, review, serial, multisensor, dfu or dfu-demo. Snapshots use illustrative device and CLI states.
+* **--snapshot library 1366x768** writes preview.png beside the executable using the actual Clay renderer. The view can also be devices, package, synetica, models, review, serial, multisensor, dfu, dfu-demo, terminal, barcode, job or result. Snapshots use illustrative device and CLI states.
 * scripts/test.ps1 compares the launcher checksum across operating systems. Repeat against an extracted folder whose name contains spaces. For a physical acceptance test repeat with different USB drive letters, a clean Ubuntu desktop and an unplugged network.
 
 The proof polls for known USB families every two seconds. It groups matching hardware of a given family, so a second identical device will not trigger a second arrival. A new family raises the window and shows the Devices view. There are no background writes, per-device rules, native toast notifications or auto-open yet. The renderer fits the available aspect ratio, caps the software frame at 2560 by 1600 and supports ASCII text. Package status checks executable presence and selected BlueEye files. It does not validate drivers. Treat the kit as a local, unsigned engineering build. Validate redistribution of vendor binaries, firmware, fonts, product images, third-party notices and source offers before field distribution.

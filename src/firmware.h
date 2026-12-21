@@ -68,13 +68,13 @@ static void serial_view(void){
         ui.simulation?"Simulation keeps all terminal sessions closed.":present?terminal_path():
         IsWindows()?"Restore tools/windows/putty/putty.exe from the bench kit.":"Install the Ubuntu putty package or use your preferred serial terminal.",
         present && !ui.simulation?OPEN_TERMINAL:0,"Open PuTTY");
-    row("1    Select Serial","Use the normal device port after leaving DFU. Check the port again after reconnecting.",0,NULL);
-    row("2    Set the line parameters","115200 baud   /   8 data bits   /   1 stop bit   /   No parity",0,NULL);
-    row("3    Verify service","Check join settings, ADR and 15-minute reports in ExactAire. Keep terminal logging off.",0,NULL);
+    row("Integrated terminal","Start in demo mode. Select a normal serial port only after leaving DFU.",CONSOLE,"Terminal");
+    row("Line settings","115200 baud   /   8 data bits   /   1 stop bit   /   No parity",0,NULL);
+    row("Verify service","Check join settings, ADR and 15-minute reports in ExactAire. Keep terminal logging off.",0,NULL);
 }
 
 // CRC32 is a quick copy check. The importer pins the entire source ZIP by SHA-256.
-static enum FileState inspect_file(int i){
+static enum FileState inspect_bytes(int i,unsigned char **matched){
     const KitFile *file=&kit_files[i];
     FILE *f=fopen(file->path,"rb");
     if(!f) return ABSENT;
@@ -93,9 +93,11 @@ static enum FileState inspect_file(int i){
         ok=~crc==file->crc;
         if(ok && i>=NIMAGES) ok=load_photo(5+i-NIMAGES,data,file->bytes);
     }
-    free(data);
+    if(matched && ok) *matched=data;
+    else free(data);
     return ok?MATCHED:DAMAGED;
 }
+static enum FileState inspect_file(int i){return inspect_bytes(i,NULL);}
 static bool firmware_action(int id){
     if(id==TOOL+2){
         for(int i=0;i<NPHOTOS;i++) if(!photos[i]) photos[i]=inspect_file(NIMAGES+i)==MATCHED;
@@ -109,7 +111,7 @@ static bool firmware_action(int id){
             selection=NIMAGES-1;
         }else if(id>=MATCH && id<MATCH+NIMAGES && ui.page==VARIANTS && variants[id-MATCH].family==family){
             selection=id-MATCH;
-        }else if(id!=RECHECK || (ui.page!=REVIEW && ui.page!=PREFLIGHT && ui.page!=SERIAL_SETUP)) return false;
+        }else if(id!=RECHECK || (ui.page!=REVIEW && ui.page!=PREFLIGHT && ui.page!=SERIAL_SETUP && ui.page!=REHEARSE)) return false;
         file_state=inspect_file(selection);
         ui.page=REVIEW;
     }
@@ -186,7 +188,7 @@ static void review_view(void){
     if(ms){
         row("Source archive","The standalone ELF and the nested US release ZIP contained the same firmware.",0,NULL);
         row("Commissioning requires review","The archived ST-LINK workflow also writes device identity and keys to EEPROM.",0,NULL);
-        row("Before programming","Confirm the board, memory layout, tool version, provisioning and recovery procedure.",0,NULL);
+        row("Practice a job","Try a barcode, choose a job type and rehearse success or failure.",REHEARSE,"Rehearse");
     }else{
         row("Before service","Confirm the exact sensor options and region. Securely preserve the device join settings.",0,NULL);
         row("Service tools","STM32CubeProgrammer over USB DFU and PuTTY at 115200 baud, 8N1.",PREFLIGHT,"Check DFU");

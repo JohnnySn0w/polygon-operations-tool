@@ -26,7 +26,7 @@ static int desktop(bool smoke){
     bool stopped=false;
     while(transfer(output[0],&q,sizeof(q),false)){
         if(q.event==STOP){stopped=true;break;}
-        if(q.event<START || q.event>KIT_EVENT || (q.devices&~(USB_FAMILIES|FAILED))) break;
+        if(q.event<START || q.event>PORT_EVENT || (q.devices&~(USB_FAMILIES|FAILED))) break;
         if(q.event==START || q.event==RESIZE){
             if(q.view.pixels.w<1 || q.view.pixels.w>MAX_W || q.view.pixels.h<1 || q.view.pixels.h>MAX_H ||
                q.view.layout.w<840 || q.view.layout.w>32000 || q.view.layout.h<670 || q.view.layout.h>32000) break;
@@ -38,6 +38,10 @@ static int desktop(bool smoke){
         if(r.flags&PAINT){
             if(!transfer(input[1],frame,frame_bytes(view.pixels),true)) break;
             frames++;
+        }
+        if(r.flags&PORT_COMMAND){
+            if(!transfer(input[1],&outgoing,sizeof(outgoing),true)) break;
+            memset(&outgoing,0,sizeof(outgoing));
         }
     }
     close(input[1]);close(output[0]);
@@ -68,6 +72,66 @@ static int check_layout(void){
     }
     return 0;
 }
+static void typed(const char *text){
+    Request r={.event=TEXT_EVENT};
+    r.port.length=snprintf(r.port.data,sizeof(r.port.data),"%s",text);
+    update(r);
+}
+static int lab_tests(void){
+    dispatch(LIBRARY);dispatch(CONSOLE);
+    CHECK(ui.page==CONSOLE && terminal_origin==LIBRARY && console.demo);
+    update((Request){.event=BACK});CHECK(ui.page==LIBRARY);
+    dispatch(TOOL+2); dispatch(FAMILY+1); dispatch(MATCH+3);
+    dispatch(SERIAL_SETUP);dispatch(CONSOLE);
+    CHECK(ui.page==CONSOLE && console.demo && !dispatch(LIST_PORTS));
+    typed("status"); CHECK(update((Request){.event=ENTER})&TEXT_MODE);
+    CHECK(!console.input[0] && strstr(console.lines[console.used-2],"ADR on"));
+    dispatch(CLEAR_OUTPUT); terminal_print("abc\r"); terminal_print("\ndef");
+    CHECK(console.used==2 && !strcmp(console.lines[1],"def"));
+    for(int i=0;i<150;i++) terminal_print("next\n");
+    CHECK(console.used==HISTORY);
+    ui.testing=false;
+    ui.simulation=true;
+    CHECK(!dispatch(LIST_PORTS) && console.demo);
+    ui.simulation=false;
+    CHECK(dispatch(LIST_PORTS)==PORT_COMMAND && outgoing.kind==PORT_LIST);
+    port_response((PortMessage){.kind=PORT_READY,.data="VIRTUAL",.length=1});
+    CHECK(dispatch(CONNECT_PORT)==PORT_COMMAND && outgoing.kind==PORT_OPEN && !strcmp(outgoing.data,"VIRTUAL"));
+    port_response((PortMessage){.kind=PORT_LIVE,.data="VIRTUAL",.length=1});
+    typed("test");dispatch(ENDING);dispatch(ENDING);
+    CHECK(dispatch(SEND_LINE)==PORT_COMMAND && outgoing.length==6 && !memcmp(outgoing.data,"test\r\n",6));
+    port_response((PortMessage){.kind=PORT_LIVE});
+    typed("abcdefghijklmnopqrstuvwxyz0123456789abcdefg");
+    CHECK(console.rejected && !dispatch(SEND_LINE));
+    CHECK(update((Request){.event=BACK})&PORT_COMMAND);
+    CHECK(outgoing.kind==PORT_CLOSE && ui.page==SERIAL_SETUP && !console.used);
+    ui.testing=true;
+    dispatch(TOOL+3); dispatch(REHEARSE);
+    CHECK(ui.page==REHEARSE && practice.step==SCAN_LABEL);
+    typed("FF--44");dispatch(VALIDATE_CODE);
+    CHECK(practice.invalid && practice.step==SCAN_LABEL);
+    dispatch(CLEAR_CODE);typed("aabbccddeeff00112");dispatch(VALIDATE_CODE);
+    CHECK(practice.invalid && practice.overflow);
+    dispatch(CLEAR_CODE);typed("aabbccddeeff0011");
+    update((Request){.event=ENTER});update((Request){.event=ENTER});
+    CHECK(practice.step==CHOOSE_JOB && !strcmp(practice.suffix,"FF0011"));
+    dispatch(NEW_ID); CHECK(practice.provision && practice.step==CHECK_PLAN);
+    if(file_state==MATCHED){
+        int actual=selection;
+        selection=0; dispatch(RUN_DEMO); CHECK(practice.step==CHECK_PLAN);
+        selection=actual;
+        for(int i=RUN_DEMO;i<=DROP_DEMO;i++){
+            CHECK(!dispatch(i) && practice.step==RESULT && practice.outcome==i);
+            CHECK(practice.result[0] && inspect_file(selection)==MATCHED);
+            dispatch(RETRY_DEMO);
+        }
+    }else {dispatch(RUN_DEMO);CHECK(practice.step==CHECK_PLAN);}
+    dispatch(PREVIOUS_STEP);dispatch(KEEP_ID);
+    CHECK(!practice.provision && practice.step==CHECK_PLAN);
+    update((Request){.event=HOME});
+    CHECK(!practice.code[0] && !practice.suffix[0]);
+    return 0;
+}
 static int tests(void){
     CHECK(classify(0x0483,0x5740)==STM);
     CHECK(classify(0x0483,0xdf11)==DFU && !classify(0x0484,0xdf11));
@@ -75,7 +139,7 @@ static int tests(void){
     CHECK(classify(0x0403,0x6001)==FTDI && classify(0x1915,1)==0);
     CHECK(!available(2)&&!available(3));
     CHECK(update((Request){.event=START,.tray=1})==PAINT);
-    CHECK(ui.page==LIBRARY && ui.count==10+available(1));
+    CHECK(ui.page==LIBRARY && ui.count==11+available(1));
     CHECK(check_layout()==0);
     CHECK(update((Request){.event=USB,.devices=STM})&ALERT);
     CHECK(ui.page==DEVICES && !children[0] && !children[1]);
@@ -141,6 +205,7 @@ static int tests(void){
         CHECK(file_state==MATCHED);
         for(int i=0;i<NPHOTOS;i++) CHECK(photos[i]);
     }
+    CHECK(!lab_tests());
     const Size sizes[]={{1366,768},{1920,1080},{1920,1200},{3840,2160},{3440,1440},
                         {1280,720},{1024,768},{900,1000},{1080,1920},{640,420}};
     for(size_t k=0;k<sizeof(sizes)/sizeof(*sizes);k++){
@@ -163,6 +228,8 @@ static int tests(void){
         dispatch(FAMILY+1); CHECK(!check_layout());
         dispatch(MATCH+3); CHECK(!check_layout());
         dispatch(SERIAL_SETUP); CHECK(!check_layout());
+        dispatch(CONSOLE); CHECK(!check_layout());
+        update((Request){.event=BACK});
         update((Request){.event=BACK}); CHECK(ui.page==REVIEW);
         dispatch(PREFLIGHT); CHECK(!check_layout());
         report=(DfuReport){.source=CUBE_CUSTOM,.state=DFU_SINGLE,.index="USB1",.serial="012345678901234567890123"};
@@ -171,13 +238,17 @@ static int tests(void){
         update((Request){.event=BACK});
         CHECK(ui.page==VARIANTS && family==1);
         dispatch(TOOL+3); CHECK(!check_layout());
+        dispatch(REHEARSE);CHECK(!check_layout());
+        dispatch(SAMPLE_CODE);dispatch(VALIDATE_CODE);CHECK(!check_layout());
+        dispatch(KEEP_ID);CHECK(!check_layout());
+        dispatch(FAIL_DEMO);CHECK(!check_layout());
     }
     int pid,code;
     int err=start_tool(IsWindows()?"runtime/windows/desktop.exe":"runtime/linux/desktop",&pid,"--probe");
     if(err) fprintf(stderr,"Child probe failed: %d %s\n",err,strerror(err));
     CHECK(err==0);
     CHECK(waitpid(pid,&code,0)==pid && code==0);
-    printf("Passed layout, navigation, USB rules, simulation, firmware and tool guards\n");
+    printf("Passed layout, navigation, USB rules, simulation, firmware, terminal, rehearsal and tool guards\n");
     return 0;
 }
 int main(int argc,char **argv){
@@ -228,6 +299,15 @@ int main(int argc,char **argv){
         if(argc>2 && !strcmp(argv[2],"review")) {dispatch(TOOL+2);dispatch(FAMILY+1);dispatch(MATCH+3);}
         if(argc>2 && !strcmp(argv[2],"serial")) {dispatch(TOOL+2);dispatch(FAMILY+1);dispatch(MATCH+3);dispatch(SERIAL_SETUP);}
         if(argc>2 && !strcmp(argv[2],"multisensor")) dispatch(TOOL+3);
+        if(argc>2 && !strcmp(argv[2],"terminal")){
+            dispatch(TOOL+2);dispatch(FAMILY+1);dispatch(MATCH+3);dispatch(SERIAL_SETUP);dispatch(CONSOLE);
+            typed("status");dispatch(SEND_LINE);typed("version");dispatch(SEND_LINE);
+        }
+        if(argc>2 && (!strcmp(argv[2],"barcode") || !strcmp(argv[2],"job") || !strcmp(argv[2],"result"))){
+            dispatch(TOOL+3);dispatch(REHEARSE);dispatch(SAMPLE_CODE);
+            if(strcmp(argv[2],"barcode")){dispatch(VALIDATE_CODE);dispatch(KEEP_ID);}
+            if(!strcmp(argv[2],"result")) dispatch(FAIL_DEMO);
+        }
         if(argc>2 && (!strcmp(argv[2],"dfu") || !strcmp(argv[2],"dfu-demo"))){
             ui.simulation=!strcmp(argv[2],"dfu-demo");
             dispatch(TOOL+2);dispatch(FAMILY+1);dispatch(MATCH+3);dispatch(PREFLIGHT);
@@ -236,6 +316,6 @@ int main(int argc,char **argv){
         draw();
         return !snapshot("preview.png");
     }
-    fprintf(stderr,"Options: --test, --smoke, --verify, --snapshot [library|devices|package|synetica|models|review|multisensor|dfu|dfu-demo|serial] [WxH]\n");
+    fprintf(stderr,"Options: --test, --smoke, --verify, --snapshot [library|devices|package|synetica|models|review|multisensor|dfu|dfu-demo|serial|terminal|barcode|job|result] [WxH]\n");
     return 2;
 }

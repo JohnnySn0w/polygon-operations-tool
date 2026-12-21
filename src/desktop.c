@@ -1,4 +1,7 @@
-// Native desktop bridge. No application paths or programming commands cross this boundary.
+// Native desktop bridge. Serial paths come only from local port enumeration.
+#ifndef _WIN32
+#define _DEFAULT_SOURCE
+#endif
 #include "wire.h"
 #define SDL_MAIN_HANDLED
 #include <SDL3/SDL.h>
@@ -54,6 +57,9 @@ static int inventory(void) {
 
 #include "cube.h"
 #include "verify.h"
+#include "serial.h"
+static PortMessage port_message;
+static bool port_changed,typing;
 static CubeScan cube;
 static bool cube_changed;
 static SDL_Window *window;
@@ -113,6 +119,7 @@ static bool present(void){
 static bool send_event(int event,int x,int y){
     Request q={event,x,y,devices,tray!=NULL,view,{.cube=cube.report}};
     if(event==KIT_EVENT) q.kit=kit_result;
+    if(event==TEXT_EVENT || event==PORT_EVENT) q.port=port_message;
     Reply r;
     if(fwrite(&q,sizeof(q),1,stdout)!=1 || fflush(stdout)) return false;
     if(event==STOP) return true;
@@ -120,6 +127,17 @@ static bool send_event(int event,int x,int y){
     if(r.flags & PAINT){
         if(fread(pixels,frame_bytes(view.pixels),1,stdin)!=1 ||
            !SDL_UpdateTexture(texture,NULL,pixels,view.pixels.w*4) || !present()) return false;
+        if(typing!=!!(r.flags&TEXT_MODE)){
+            typing=!!(r.flags&TEXT_MODE);
+            if(typing) SDL_StartTextInput(window);
+            else SDL_StopTextInput(window);
+        }
+    }
+    if(r.flags&PORT_COMMAND){
+        PortMessage cmd;
+        if(fread(&cmd,sizeof(cmd),1,stdin)!=1 || smoke) return false;
+        port_message=serial_command(&cmd);
+        port_changed=true;
     }
     SDL_SetCursor((r.flags & HAND) && hand ? hand : SDL_GetDefaultCursor());
     if((r.flags & HIDE) && tray) SDL_HideWindow(window);
@@ -230,13 +248,21 @@ int main(int argc,char **argv){
         if(!pointer_event(CLICK,x,109.f*h/view.layout.h) || !pointer_event(CLICK,x,240.f*h/view.layout.h) ||
            !send_event(BACK,0,0) || !pointer_event(CLICK,x,109.f*h/view.layout.h) ||
            !send_event(TAB,1,0) || !send_event(HOME,0,0)) goto error;
+        // Drive the virtual terminal and practice barcode through the same pipe as SDL input.
+        if(!pointer_event(CLICK,(view.layout.w-225.f)*w/view.layout.w,109.f*h/view.layout.h) || !typing) goto error;
+        port_message=(PortMessage){.length=6,.data="status"};
+        if(!send_event(TEXT_EVENT,0,0) || !send_event(ENTER,0,0) || !send_event(BACK,0,0) || typing) goto error;
+        if(!send_event(TAB,-1,0) || !send_event(ENTER,0,0) ||
+           !send_event(TAB,-1,0) || !send_event(ENTER,0,0) || !typing) goto error;
+        port_message=(PortMessage){.length=6,.data="ABC123"};
+        if(!send_event(TEXT_EVENT,0,0) || !send_event(ENTER,0,0) || typing || !send_event(HOME,0,0)) goto error;
         if(!SDL_SetWindowSize(window,960,800) || !SDL_SyncWindow(window) || !resize_view()) goto error;
         running=false;
     }
     Uint64 next=SDL_GetTicks()+2000;
     while(running){
         SDL_Event e;
-        if(SDL_WaitEventTimeout(&e,cube.process?30:250)){
+        if(SDL_WaitEventTimeout(&e,serial_active()?16:cube.process?30:250)){
             if(e.type==SDL_EVENT_QUIT || e.type==SDL_EVENT_WINDOW_CLOSE_REQUESTED) break;
             if(e.type==SDL_EVENT_WINDOW_RESIZED || e.type==SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||
                e.type==SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED || e.type==SDL_EVENT_WINDOW_RESTORED){
@@ -251,12 +277,39 @@ int main(int argc,char **argv){
                 if(!SDL_HasEvent(SDL_EVENT_MOUSE_MOTION) &&
                    !pointer_event(MOVE,e.motion.x,e.motion.y)) goto error;
             }
-            if(e.type==SDL_EVENT_KEY_DOWN && !e.key.repeat){
+            if(typing && e.type==SDL_EVENT_TEXT_INPUT){
+                size_t n=strlen(e.text.text);
+                port_message=(PortMessage){.length=(int)SDL_min(n,sizeof(port_message.data))};
+                memcpy(port_message.data,e.text.text,port_message.length);
+                if(!send_event(TEXT_EVENT,0,0)) goto error;
+            }
+            if(e.type==SDL_EVENT_KEY_DOWN && (!e.key.repeat || (typing && e.key.key==SDLK_BACKSPACE))){
                 int key=e.key.key;
                 if(key==SDLK_F11) SDL_SetWindowFullscreen(window,!(SDL_GetWindowFlags(window)&SDL_WINDOW_FULLSCREEN));
-                int command=key==SDLK_TAB ? TAB : key==SDLK_RETURN || key==SDLK_SPACE ? ENTER :
+                int command=typing && key==SDLK_BACKSPACE?ERASE_CHAR:
+                            key==SDLK_TAB ? TAB : key==SDLK_RETURN || key==SDLK_KP_ENTER || (!typing && key==SDLK_SPACE) ? ENTER :
                             key==SDLK_ESCAPE ? BACK : 0;
                 if(command && !send_event(command,(e.key.mod & SDL_KMOD_SHIFT)?-1:1,0)) goto error;
+            }
+        }
+        if(port_changed){
+            port_changed=false;
+            if(!send_event(PORT_EVENT,0,0)) goto error;
+        }
+        if(serial_active()){
+            char burst[1440];
+            int n=serial_read(burst,sizeof(burst));
+            if(n<0){
+                serial_close();
+                port_message=(PortMessage){.kind=PORT_LOST};
+                if(!send_event(PORT_EVENT,0,0)) goto error;
+            }
+            for(int i=0;i<n;){
+                int len=SDL_min(n-i,(int)sizeof(port_message.data));
+                port_message=(PortMessage){.kind=PORT_DATA,.length=len};
+                memcpy(port_message.data,burst+i,len);
+                i+=len;
+                if(!send_event(PORT_EVENT,i<n,0)) goto error;
             }
         }
         if(restore){ restore=false; show(); if(!send_event(HOME,0,0)) goto error; }
@@ -279,6 +332,7 @@ int main(int argc,char **argv){
             if(!send_event(CUBE_EVENT,0,0)) goto error;
         }
     }
+    serial_close();
     if(cube.process) cube_finish(&cube,DFU_STALE);
     send_event(STOP,0,0);
     if(worker) SDL_WaitThread(worker,NULL);
@@ -291,6 +345,7 @@ int main(int argc,char **argv){
     return 0;
 error:
     fprintf(stderr,"Polygon desktop error: %s\n",SDL_GetError());
+    serial_close();
     if(worker) SDL_WaitThread(worker,NULL);
     if(cube.process) cube_finish(&cube,DFU_STALE);
     SDL_Quit();

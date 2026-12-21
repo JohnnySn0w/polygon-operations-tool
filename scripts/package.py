@@ -15,7 +15,7 @@ root = Path(os.environ.get("POLYGON_DIST","dist"))
 if args.review_source:
     from firmware import review
     review(args.review_source, root, verify=True)
-    archive = Path("Polygon-Operations-Bench.zip")
+    archive = Path("Polygon-Operations-Lab.zip")
 elif (root/"firmware").exists():
     raise SystemExit("Use --review-source with the original archive to verify the review kit.")
 else:
@@ -31,6 +31,11 @@ for item in required:
 for path in root.rglob("*"):
     if path.is_symlink():
         raise SystemExit(f"Unexpected symlink: {path}")
+for platform in ("windows","linux"):
+    cube=root/"tools"/platform/"cube"
+    if cube.exists():
+        from cube_payload import verify
+        verify(cube,platform)
 shutil.copyfile("docs/build.md",root/"START-HERE.md")
 if args.review_source:
     shutil.copyfile("docs/firmware-review.md",root/"FIRMWARE-REVIEW.md")

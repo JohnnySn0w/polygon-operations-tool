@@ -26,6 +26,12 @@ Polygon.com   Cosmopolitan APE
 
 The parent owns navigation, rendering, dispatch and the lifetime of its desktop helper. The host owns the SDL event loop, window, tray and OS-specific discovery. It passes structured events, never command lines. Frames are sent on change. Bound and validate message lengths and handle either side exiting without waiting indefinitely. A launched utility has an independent lifetime so closing the launcher cannot terminate an update.
 
+### Terminal and training
+
+The core owns the practice job, virtual terminal, text editing, scrollback and navigation. The native helper enumerates ports locally, opens the selected name on request, applies 115200 8N1 and handles bounded reads and writes. It does not take arbitrary device paths from the UI. The return pipe carries an extra fixed-size message only when a serial action is requested. Both programs must ship together.
+
+Simulation cannot open a real port. Leaving the terminal releases the port. The Linux lock is cooperative. Close other serial software first. The multisensor simulation uses a scratch copy of the reviewed ELF and has no transport adapter.
+
 ### Offline package verification
 
 The packager produces a sorted SHA-256 list with a file count for the staged payload. It checks every archived file against that list before reporting success. The desktop helper streams files through Zig's standard SHA-256 implementation on an SDL worker thread. The launcher receives the counts and first failure over the existing fixed-length request union. Both the command-line verifier and the desktop check use the same reader. A manifest beside the files is useful for checking copies. Signing remains a release gate.
