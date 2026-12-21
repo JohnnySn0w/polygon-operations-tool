@@ -1,0 +1,187 @@
+// Included by launcher.c. A single synchronous request owns at most one frame.
+static bool transfer(int fd,void *p,size_t bytes,bool sending){
+    char *s=p;
+    while(bytes){
+        ssize_t n=sending?write(fd,s,bytes):read(fd,s,bytes);
+        if(n<0 && errno==EINTR) continue;
+        if(n<=0) return false;
+        bytes-=n; s+=n;
+    }
+    return true;
+}
+static int desktop(bool smoke){
+    int input[2],output[2],pid;
+    if(pipe2(input,O_CLOEXEC)||pipe2(output,O_CLOEXEC)){perror("pipe");return 1;}
+    char *exe=IsWindows()?"runtime/windows/desktop.exe":"runtime/linux/desktop";
+    posix_spawn_file_actions_t a;
+    int rc=posix_spawn_file_actions_init(&a);
+    if(!rc) rc=posix_spawn_file_actions_adddup2(&a,input[0],0);
+    if(!rc) rc=posix_spawn_file_actions_adddup2(&a,output[1],1);
+    if(!rc) rc=posix_spawn(&pid,exe,&a,NULL,(char *[]){exe,smoke?"--smoke":NULL,NULL},environ);
+    if(rc){fprintf(stderr,"Cannot start %s: %s\n",exe,strerror(rc));return 1;}
+    posix_spawn_file_actions_destroy(&a);
+    close(input[0]);close(output[1]);
+    Request q;
+    int frames=0;
+    bool stopped=false;
+    while(transfer(output[0],&q,sizeof(q),false)){
+        if(q.event==STOP){stopped=true;break;}
+        if(q.event<START || q.event>RESIZE || (q.devices&~15)) break;
+        if(q.event==START || q.event==RESIZE){
+            if(q.view.pixels.w<1 || q.view.pixels.w>MAX_W || q.view.pixels.h<1 || q.view.pixels.h>MAX_H ||
+               q.view.layout.w<840 || q.view.layout.w>32000 || q.view.layout.h<670 || q.view.layout.h>32000) break;
+            view=q.view;
+            ui.focus=0;
+        }
+        Reply r={(uint32_t)update(q)};
+        if(!transfer(input[1],&r,sizeof(r),true)) break;
+        if(r.flags&PAINT){
+            if(!transfer(input[1],frame,frame_bytes(view.pixels),true)) break;
+            frames++;
+        }
+    }
+    close(input[1]);close(output[0]);
+    int status;
+    if(waitpid(pid,&status,0)!=pid || status || !stopped || !frames ||
+       (smoke && (frames<8 || ui.simulation || ui.page!=LIBRARY))) {
+        fprintf(stderr,"Desktop session failed after %d frames\n",frames);
+        return 1;
+    }
+    if(smoke) printf("%s: %d SDL frames, BlueEye %s, Modbus %s\n",
+        IsWindows()?"Windows":"Linux",frames,available(0)?"yes":"no",available(1)?"yes":"no");
+    return 0;
+}
+#define CHECK(x) do { if(!(x)){fprintf(stderr,"Check failed at %d: %s\n",__LINE__,#x);return 1;} } while(0)
+static int check_layout(void){
+    draw();
+    Clay_BoundingBox root=Clay_GetElementData(CLAY_ID("window")).boundingBox;
+    CHECK(root.width==view.layout.w && root.height==view.layout.h);
+    for(int j=0;j<ui.count;j++){
+        int id=ui.controls[j];
+        Clay_BoundingBox b=Clay_GetElementData(CLAY_IDI("action",id)).boundingBox;
+        CHECK(b.width>0 && b.height>0 && b.x>=0 && b.y>=0 && b.x+b.width<=root.width && b.y+b.height<=root.height);
+        CHECK(hit(b.x+4,b.y+4)==id && hit(b.x+b.width-4,b.y+b.height-4)==id);
+    }
+    for(int row=0;row<view.pixels.h;row+=31){
+        size_t left=(size_t)row*view.pixels.w*4,right=left+4*(view.pixels.w-1);
+        CHECK(frame[left]>220 && frame[right]>220);
+    }
+    return 0;
+}
+static int tests(void){
+    CHECK(classify(0x0483,0x5740)==STM);
+    CHECK(classify(0x1915,0x521f)==NORDIC && classify(0x1915,0xc00a)==NORDIC);
+    CHECK(classify(0x0403,0x6001)==FTDI && classify(0x1915,1)==0);
+    CHECK(!available(2)&&!available(3));
+    CHECK(update((Request){.event=START,.tray=1})==PAINT);
+    CHECK(ui.page==LIBRARY && ui.count==10+available(1));
+    CHECK(check_layout()==0);
+    CHECK(update((Request){.event=USB,.devices=STM})&ALERT);
+    CHECK(ui.page==DEVICES && !children[0] && !children[1]);
+    CHECK(!(update((Request){.event=USB,.devices=STM})&ALERT));
+    update((Request){.event=USB});
+    CHECK(!mask());
+    update((Request){.event=CLICK,.x=900,.y=109});
+    CHECK(ui.simulation && ui.page==DEVICES);
+    update((Request){.event=CLICK,.x=889,.y=240});
+    CHECK(ui.page==DETAILS && ui.selected==1 && !children[1]);
+    dispatch(SIMULATE);CHECK(!ui.simulation);
+    CHECK(dispatch(MINIMIZE)==HIDE);
+    dispatch(TOOL+2);
+    CHECK(ui.page==FAMILIES);
+    for(int i=0;i<NIMAGES-1;i++){
+        dispatch(FAMILY+variants[i].family);
+        CHECK(ui.page==VARIANTS);
+        dispatch(MATCH+NIMAGES-1);
+        CHECK(ui.page==VARIANTS);
+        dispatch(MATCH+i);
+        CHECK(ui.page==REVIEW && selection==i);
+        if(!access("firmware/review.json",R_OK)) CHECK(file_state==MATCHED);
+        CHECK(update((Request){.event=USB,.devices=STM})&ALERT);
+        CHECK(ui.page==REVIEW && selection==i);
+        update((Request){.event=USB});
+        dispatch(TOOL+2);
+    }
+    dispatch(TOOL+3);
+    CHECK(ui.page==REVIEW && variants[selection].family==MULTI && !children[2] && !children[3]);
+    if(!access("firmware/review.json",R_OK)){
+        CHECK(file_state==MATCHED);
+        for(int i=0;i<NPHOTOS;i++) CHECK(photos[i]);
+    }
+    const Size sizes[]={{1366,768},{1920,1080},{1920,1200},{3840,2160},{3440,1440},
+                        {1280,720},{1024,768},{900,1000},{1080,1920},{640,420}};
+    for(size_t k=0;k<sizeof(sizes)/sizeof(*sizes);k++){
+        Size s=sizes[k],start=initial_size(s.w,s.h);
+        CHECK(start.w<s.w && start.h<s.h);
+        view=viewport(s.w,s.h,k%2?1.5f:1.f);
+        CHECK(frame_bytes(view.pixels)<=sizeof(frame));
+        CHECK(abs(view.layout.w*s.h-view.layout.h*s.w)<=s.w+s.h);
+        ui.tray=true;
+        ui.device=STM|NORDIC|FTDI;
+        for(int page=LIBRARY;page<=SETUP;page++){
+            ui.page=page;
+            CHECK(!check_layout());
+        }
+        dispatch(TOOL+2); CHECK(!check_layout());
+        dispatch(FAMILY+2); CHECK(!check_layout());
+        dispatch(MATCH+6); CHECK(!check_layout());
+        dispatch(FAMILY+1); CHECK(!check_layout());
+        dispatch(MATCH+3); CHECK(!check_layout());
+        update((Request){.event=BACK});
+        CHECK(ui.page==VARIANTS && family==1);
+        dispatch(TOOL+3); CHECK(!check_layout());
+    }
+    int pid,code;
+    int err=start_tool(IsWindows()?"runtime/windows/desktop.exe":"runtime/linux/desktop",&pid,"--probe");
+    if(err) fprintf(stderr,"Child probe failed: %d %s\n",err,strerror(err));
+    CHECK(err==0);
+    CHECK(waitpid(pid,&code,0)==pid && code==0);
+    printf("Passed layout, navigation, USB rules, simulation, firmware and tool guards\n");
+    return 0;
+}
+int main(int argc,char **argv){
+    char root[PATH_MAX];
+    if(!IsLinux() && !IsWindows()) return 2;
+    // Explorer may launch us without standard handles. Reserve 0..2
+    // before making pipes or inheriting handles in posix_spawn.
+    for(int i=0;i<3;i++){
+        if(fcntl(i,F_GETFD)!=-1) continue;
+        int fd=open("/dev/null",O_RDWR);
+        if(fd<0 || (fd!=i && dup2(fd,i)<0)) return 1;
+        if(fd!=i) close(fd);
+    }
+    if(!realpath(GetProgramExecutableName(),root)){perror("locate kit");return 1;}
+    char *sep=strrchr(root,'/');
+    if(!sep){fprintf(stderr,"Invalid executable location: %s\n",root);return 1;}
+    *sep=0;
+    if(chdir(root)){perror(root);return 1;}
+    signal(SIGPIPE,SIG_IGN);
+    uint32_t size=Clay_MinMemorySize();
+    void *arena=calloc(1,size);
+    if(!arena) return 1;
+    Clay_Initialize(Clay_CreateArenaWithCapacityAndMemory(size,arena),(Clay_Dimensions){view.layout.w,view.layout.h},
+                    (Clay_ErrorHandler){.errorHandlerFunction=clay_error});
+    paint_init();
+    if(argc==1) return desktop(false);
+    ui.testing=true;
+    if(!strcmp(argv[1],"--smoke")) return desktop(true);
+    if(!strcmp(argv[1],"--test")) return tests();
+    if(!strcmp(argv[1],"--snapshot")){
+        ui.tray=true;
+        if(argc>3){
+            int w,h;
+            if(sscanf(argv[3],"%dx%d",&w,&h)!=2 || w<640 || w>7680 || h<420 || h>4320) return 2;
+            view=viewport(w,h,1);
+        }
+        if(argc>2 && !strcmp(argv[2],"devices")) dispatch(SIMULATE);
+        if(argc>2 && !strcmp(argv[2],"package")) dispatch(SETUP);
+        if(argc>2 && !strcmp(argv[2],"synetica")) dispatch(TOOL+2);
+        if(argc>2 && !strcmp(argv[2],"models")) {dispatch(TOOL+2);dispatch(FAMILY+2);}
+        if(argc>2 && !strcmp(argv[2],"review")) {dispatch(TOOL+2);dispatch(FAMILY+1);dispatch(MATCH+3);}
+        if(argc>2 && !strcmp(argv[2],"multisensor")) dispatch(TOOL+3);
+        draw();
+        return !snapshot("preview.png");
+    }
+    fprintf(stderr,"Options: --test, --smoke, --snapshot [library|devices|package|synetica|models|review|multisensor] [WxH]\n");
+    return 2;
+}

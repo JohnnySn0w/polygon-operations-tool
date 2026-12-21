@@ -1,0 +1,60 @@
+# Reproduce the launcher proof
+
+## Run the portable kit
+
+Extract the entire ZIP into a trusted directory. On Windows x64 double-click **Polygon.com**. On Ubuntu x86-64 open a terminal in the extracted folder and run `sh polygon.sh`. The included APE loader selects the Linux path even under WSL. A filesystem mounted with noexec cannot run this kit. Copy it to an executable location. If the extractor lost permissions, run `chmod +x runtime/linux/ape runtime/linux/desktop Polygon.com tools/linux/modbus/modbus-configurator`.
+
+The window starts centered on the display under the pointer, using about 80% of the work area width and 84% of its height. Maximize normally or use **F11** to enter and leave fullscreen. Cards move into one column on tall windows. The display manager can override initial placement.
+
+Select **Simulate USB** to show the shared STM32 ID. Select a model for its details. Open **Tools** or press Escape and choose **End simulation** to restore live discovery. Simulation disables real tool launches. **Package** shows expected relative paths. Tab and Shift+Tab change focus, Enter and Space activate a button. The title-bar close button exits. **To tray** appears only if SDL creates a tray menu. Use the menu to reopen or quit.
+
+The Windows kit includes BlueEye Toolbox and the Rust Modbus configurator. The Ubuntu build includes the native Modbus configurator. **Open** starts the utility normally. **Offline** opens Modbus without starting its serial service. Confirm the device inside the application before working with hardware. BlueEye still needs Windows.
+
+**Synetica Firmware → Identify** shows the enclosure families and model options. **Multisensor Firmware → Review** shows the US candidate. Both screens are read-only. The optional private kit includes reference photos, candidate images and FIRMWARE-REVIEW.md. **Check again** repeats the selected file's size and CRC check. Without that payload the screens show missing files. Escape returns one level within the Synetica guide.
+
+The Linux configurator requires a graphical desktop with OpenGL, X11 or Wayland libraries, and libudev. The launch script defaults XDG_DATA_HOME to ~/.local/share when unset. Linux opening of bundled reference documents is unsupported in the upstream tool. The portable folder does not install graphics drivers or change serial device permissions.
+
+## Build from a Windows checkout
+
+Use PowerShell 7, curl.exe, a tar.exe supporting ZIP and Zstandard, and WSL2 Ubuntu with Python 3. Allow several GB for compilers and Rust build products. The build reads assets from a sibling modbus-work checkout. The BlueEye option requires the published BlueEye-Toolbox/release/BlueEye-Toolbox folder. Modbus compilation requires Rust MSVC with cached Cargo dependencies matching Cargo.lock and the Windows SDK. Use a fresh build directory for each distributable to avoid retaining optional packages from earlier runs.
+
+```powershell
+$env:POLYGON_DIST='dist-wide'
+$env:WSLENV="POLYGON_DIST:$env:WSLENV"
+./scripts/dependencies.ps1
+wsl.exe -d Ubuntu --exec python3 scripts/unpack.py
+wsl.exe -d Ubuntu --exec python3 scripts/localize.py
+./scripts/desktop.ps1
+./scripts/stage.ps1 -WithBlueEye -BuildModbus
+wsl.exe -d Ubuntu --exec bash scripts/modbus-linux.sh
+wsl.exe -d Ubuntu --exec bash scripts/core.sh
+./scripts/test.ps1 -Kit $env:POLYGON_DIST
+wsl.exe -d Ubuntu --exec python3 scripts/package.py
+```
+
+For the private review build set POLYGON_DIST to dist-prod before building. Replace the final packaging command with the following commands. Use the original reviewed ZIP. Keep it outside the checkout and the portable directory.
+
+```powershell
+$source = (wsl.exe -d Ubuntu --exec wslpath -u "$HOME/Downloads/Firmware_Production.zip").Trim()
+wsl.exe -d Ubuntu --exec python3 scripts/firmware.py --import-zip "$source"
+if ($LASTEXITCODE) { throw "Firmware intake failed" }
+./scripts/test.ps1 -Kit $env:POLYGON_DIST
+wsl.exe -d Ubuntu --exec python3 scripts/package.py --review-source "$source"
+```
+
+This creates Polygon-Operations-Review.zip. Use `scripts/firmware.py --verify <source-zip> --kit <extracted-directory>` with Python 3 to compare an extracted copy. Updating the catalog in scripts/firmware.py requires a fresh review and a core rebuild. The build generates the C table from that same catalog. There is no runtime Python dependency.
+
+The dependency script verifies pinned downloads. The unpack step creates a dedicated Linux compiler cache and records its path in .cache/ccdir. Localize converts only the cached build tools to ELF so WSL does not invoke Windows for the compiler. Repeat these steps only after changing the compiler or losing its cache. Run core.sh again after editing layout or policy, and desktop.ps1 after changing SDL or OS code. Rebuild both sides after a wire format change.
+
+For the Linux Modbus step use Rust 1.91, a C linker, strip, pkg-config and libudev development files. Populate the Linux Cargo cache once with `cargo fetch --locked --manifest-path ../modbus-work/native/modbus-configurator/Cargo.toml`. The build uses the sibling source tree unmodified, stages a stripped executable and records its source revision. A minimal WSL distribution may need extra graphics packages to run it. Use a normal Ubuntu desktop for physical tests.
+
+The GUI build requests the Windows subsystem from Cosmopolitan through GetMessage. The desktop helper uses Zig's C compiler targeting Windows GNU and Linux glibc 2.35. The Linux host resolves SDL and iconv beside itself. The launcher is one cross-platform executable. Runtime libraries, desktop hosts, tools, artwork and fonts travel with it.
+
+## Verification and limits
+
+* **--test** checks ten viewport sizes, action hit boxes, VID/PID mapping, the arrival policy, simulated navigation, suppression of real tool starts and a child process that checks its working directory.
+* **--smoke** starts the desktop helper with a hidden SDL window, inventories USB identifiers, attempts to construct a tray menu, resizes twice and checks pixels on all four output edges. No firmware or hardware commands are sent.
+* **--snapshot library 1366x768** writes preview.png beside the executable using the actual Clay renderer. The view can also be devices, package, synetica, models, review or multisensor. Snapshots illustrate tray availability without changing desktop state.
+* scripts/test.ps1 compares the launcher checksum across operating systems. Repeat against an extracted folder whose name contains spaces. For a physical acceptance test repeat with different USB drive letters, a clean Ubuntu desktop and an unplugged network.
+
+The proof polls for known USB families every two seconds. It groups matching hardware of a given family, so a second identical device will not trigger a second arrival. A new family raises the window and shows the Devices view. There are no background writes, per-device rules, native toast notifications or auto-open yet. The renderer fits the available aspect ratio, caps the software frame at 2560 by 1600 and supports ASCII text. Package status checks executable presence and selected BlueEye files. It does not validate drivers. Treat the kit as a local, unsigned engineering build. Validate redistribution of vendor binaries, firmware, fonts, product images, third-party notices and source offers before field distribution.

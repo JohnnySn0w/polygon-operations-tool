@@ -1,0 +1,41 @@
+# Proof of concept verification
+
+## Private firmware review build
+
+The dist-prod launcher SHA-256 was `4d56055424a32dd5299355ae72050465bacb94560ea102146f753d280894d6da`. Polygon-Operations-Review.zip measured 150,324,844 bytes with SHA-256 `a1bc2b04b365ca8404eb5affddd09dc77d1237c3e277a95ccc5dd7109ed1218e`. These identifiers describe the tested build only.
+
+* Compared the extracted firmware directory with the pinned source archive, including eight images, five photos and the generated manifest. The two source ELF copies agreed. The importer rejected malformed HEX, a wrong source digest and an incomplete staging folder.
+* Ran the Windows and WSL Ubuntu tests from dist-prod and a freshly extracted folder with spaces. Both passed the model routes, image and photo checks, layout, arrival handling, child probe and nine-frame SDL smoke test. Windows reported no matching USB devices and a tray. WSL reported unavailable USB inventory and no tray.
+* Inspected the actual Windows render for the family chooser, OAQ variants, portrait IAQ-C review, library and US multisensor. A separate test copy showed different warnings for a missing ELF and an ELF with a single flipped bit.
+* No physical programming, firmware execution, driver installation or commissioning was tested. The [firmware review](firmware-review.md) lists the open compatibility questions.
+
+## Earlier launcher build
+
+Local bench run on 2026-12-21. The source tree contains build scripts and code. The generated dist-wide folder and ZIP are excluded from Git.
+
+| Check | Windows x64 | Ubuntu 22.04 x86-64 under WSL2 |
+| --- | --- | --- |
+| Identical Polygon.com before and after runs | Passed | Passed via packaged APE loader |
+| Clay layout, navigation, USB matching, simulation guards | Passed | Passed |
+| Child process checks its own working directory | Passed | Passed |
+| Hidden SDL3 window and nine frames with simulated input | Passed, Windows video driver | Passed, X11 video driver |
+| Startup client area on the test displays | 2048 × 1273 | 2048 × 1344 |
+| SDL output edge samples on resize | Passed | Passed |
+| Tray menu creation | Available | Unavailable, launcher keeps its window |
+| Live inventory | No matching devices reported | USB sysfs unavailable |
+| Staged programs detected | BlueEye and Modbus | Native Modbus |
+| Offline Modbus capture | 34 PNG views, exit 0 | 34 PNG views, exit 0 |
+| Extracted ZIP at a different path containing spaces | Passed | Passed |
+
+The executable SHA-256 was `a8b635448b6b043a147cc0aaac1fd03741002c93eba36f6667bedd5b67497e95`. The local archive measured 146,566,590 bytes. Its SHA-256 was `8d767b3d9b583c6a0f4eb8873a4fe542453a21ea78ca439f13e73e1fa43abc9a`. Rebuilds may have different hashes.
+
+Layout tests covered 640 × 420 through 3840 × 2160, including 16:9, 16:10, ultrawide and portrait windows. The hidden native windows resized to 1366 × 768 and 960 × 800. The hardware-free tests did not exercise a physical monitor switch or the F11 key itself.
+
+The launch test used the desktop helper in probe mode. Separately, both bundled Modbus binaries ran directly with `--offline --capture-views <new-folder> --exit-after-capture`. The Ubuntu test used WSLg with software rendering and additional Ubuntu graphics libraries staged in a private cache. Those libraries are not part of the USB kit. A normal graphical Linux installation is assumed. The upstream Rust build warns that opening reference documents is Windows-only. No serial connection or programming operation was tested. The release remains unsigned.
+
+## Physical checks still open
+
+1. Start from a USB drive on clean Windows and Ubuntu desktops, with networking disconnected. Check a drive-letter change, a read-only drive and a Linux noexec mount. Verify missing runtime files are diagnosed before field rollout.
+2. Use real BlueEye, Modbus Bridge and IAQ Plus units. Record actual IDs at rest and during enumeration. Check repeated arrivals, unplug while minimized, identical adapters, tray reopen and permissions. Verify discovery leaves the port available.
+3. Open each packaged program, check its resource paths and confirm no writes occur on launch. Verify behavior when a tool is already open. Certify each firmware path separately with an approved test unit.
+4. Review native desktop notifications, assistive technology, display scaling, distribution rights and integrity verification before release.

@@ -1,0 +1,13 @@
+.cache/
+dist/
+dist-*/
+Polygon-Operations-PoC.zip
+Polygon-Operations-Review.zip
+__pycache__/
+Firmware_Production.zip
+*.com.dbg
+*.aarch64.*
+*.x86_64.*
+*.o
+*.pdb
+*.log

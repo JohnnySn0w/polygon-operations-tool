@@ -1,0 +1,18 @@
+# Polygon Operations Tool
+
+Portable desktop launcher for a field technician's Windows and Ubuntu USB kit. Open the Tool library without a network connection, see which utilities are present, and choose the right one when hardware appears.
+
+**Experimental.** The launcher does not issue device commands. The programs it opens have their own controls and can change hardware. Use a trusted copy of the whole folder.
+
+| Read first | Purpose |
+| --- | --- |
+| [Architecture](docs/architecture.md) | Scope, process boundaries, runtime and tradeoffs |
+| [Device and tool integrations](docs/portable-launcher.md) | Existing applications, script inventory and device art |
+| [Device workflows](docs/workflows.md) | Matching rules, flash safeguards and fault handling |
+| [Firmware review](docs/firmware-review.md) | Synetica model and sensor table, US multisensor release and commissioning gaps |
+| [Build and verification](docs/build.md) | Reproduce the proof of concept and check a USB kit |
+| [Bench results](docs/verification.md) | Observed platform behavior, checksums and remaining hardware checks |
+
+Target platforms for the proof are Windows x64 and Ubuntu x86-64. A shared executable does not make a Windows vendor application run on Linux.
+
+The private review build is in `dist-prod/`. Start `Polygon.com` on Windows or `sh polygon.sh` on Ubuntu. Press F11 for fullscreen. The Modbus card offers normal and offline modes on both platforms. BlueEye is available on Windows only. The Synetica and Multisensor cards support offline identification and file review. They cannot program a device.
