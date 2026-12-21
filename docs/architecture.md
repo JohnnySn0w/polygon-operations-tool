@@ -26,6 +26,10 @@ Polygon.com   Cosmopolitan APE
 
 The parent owns navigation, rendering, dispatch and the lifetime of its desktop helper. The host owns the SDL event loop, window, tray and OS-specific discovery. It passes structured events, never command lines. Frames are sent on change. Bound and validate message lengths and handle either side exiting without waiting indefinitely. A launched utility has an independent lifetime so closing the launcher cannot terminate an update.
 
+### Offline package verification
+
+The packager produces a sorted SHA-256 list with a file count for the staged payload. It checks every archived file against that list before reporting success. The desktop helper streams files through Zig's standard SHA-256 implementation on an SDL worker thread. The launcher receives the counts and first failure over the existing fixed-length request union. Both the command-line verifier and the desktop check use the same reader. A manifest beside the files is useful for checking copies. Signing remains a release gate.
+
 ### USB DFU preflight
 
 The core can ask the native host to locate the CLI or list USB DFU interfaces. Paths and command strings never travel over the pipe. The host uses SDL process streams to drain a bounded response while continuing to service the window. A scan expires after ten seconds and a completed result after thirty. USB inventory changes invalidate a pending scan. Only the parsed status, source type, count, version, index and temporary serial are returned. No transcript or serial is saved by the launcher.

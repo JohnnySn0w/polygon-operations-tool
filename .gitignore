@@ -4,6 +4,7 @@ dist-*/
 Polygon-Operations-PoC.zip
 Polygon-Operations-Review.zip
 Polygon-Operations-DFU.zip
+Polygon-Operations-Bench.zip
 __pycache__/
 Firmware_Production.zip
 *.com.dbg

@@ -1,5 +1,14 @@
 # Proof of concept verification
 
+## Offline bench build
+
+The dist-bench launcher SHA-256 was `336be0b2d6a8e8c4970d9f919b0e379fc8848ff71b9216c6fc0c0bec3872603f`. Polygon-Operations-Bench.zip measured 151,379,244 bytes with SHA-256 `9d0feab292dd8c9d49a18e16d3fce8ad093c228a0a4d94dde1dc103d4815054f`.
+
+* Verified the Windows standalone PuTTY 0.85 executable against the upstream SHA-256 list and its Authenticode signature. Started it without arguments and observed the PuTTY Configuration window, then closed the test process. No connection was opened. The Ubuntu test environment lacked PuTTY and GTK, so the local Linux terminal launch remains untested.
+* From a fresh extraction containing spaces, Windows and Ubuntu under WSL passed the layout and smoke tests and the simulated DFU host test. Eight firmware images and five photos matched the reviewed source ZIP. Both operating systems matched all 52 entries in the packaged SHA-256 list.
+* Run `python tests/kit.py dist-bench` from Windows and `python3 tests/kit.py dist-bench` from Ubuntu after packaging. Both passed the background and command-line checks, including missing files, same-size content changes and malformed lists in disposable folders.
+* The serial setup and scan scenarios cover navigation and operator guidance. Physical programming, driver access, post-service reporting and removable media still require bench validation.
+
 ## USB DFU build
 
 The dist-dfu launcher SHA-256 was `a1dd2685c4730a904ff8f17d664d5d52c61d56da553456b16e8eb3dfdd074e97`. Polygon-Operations-DFU.zip measured 150,342,628 bytes with SHA-256 `5619ff7b671763b5a8dc060f79ac431b2c971055a27fcfe7505fbafa33dfe23e`.

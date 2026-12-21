@@ -15,6 +15,8 @@ Portable desktop launcher for a field technician's Windows and Ubuntu USB kit. O
 
 Target platforms for the proof are Windows x64 and Ubuntu x86-64. A shared executable does not make a Windows vendor application run on Linux.
 
-The private DFU build is in `dist-dfu/`. Start `Polygon.com` on Windows or `sh polygon.sh` on Ubuntu. Press F11 for fullscreen. The Modbus card offers normal and offline modes on both platforms. BlueEye is available on Windows only. The Synetica and Multisensor cards support offline identification and file review. They cannot program a device.
+The private bench build is in `dist-bench/`. Start `Polygon.com` on Windows or `sh polygon.sh` on Ubuntu. Open **Package → Verify files** after copying the kit. Press F11 for fullscreen. The Modbus card offers normal and offline modes on both platforms. BlueEye is available on Windows only. The Synetica and Multisensor cards support offline identification and file review. They cannot program a device.
 
 Choose **Synetica Firmware → Identify**, select the model and sensor, then open **Check DFU**. **Scan USB** lists USB interfaces through a local STM32CubeProgrammer installation. See the [setup instructions](docs/build.md#check-synetica-usb-dfu). For a hardware-free walkthrough, start with **Simulate USB** and choose **Synetica**.
+
+**Serial setup** on the Synetica image screen shows the line settings. Windows includes PuTTY. Ubuntu can use a locally installed PuTTY. **Open PuTTY** opens configuration with no port or session arguments. Only connect after confirming the intended device.

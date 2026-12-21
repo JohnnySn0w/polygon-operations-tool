@@ -21,6 +21,9 @@ function Expand-Dependency([string]$File,[string]$Member){
 $clay='https://raw.githubusercontent.com/nicbarker/clay/e6cc36941ab2af5d81107617039d6f527a1c660b'
 $stb='https://raw.githubusercontent.com/nothings/stb/21866938dc8288aec83f31bb02e655a0d3847cd7'
 $linuxRepo='https://conda.anaconda.org/conda-forge/linux-64'
+$putty='https://the.earth.li/~sgtatham/putty/0.85'
+Get-PinnedFile putty85-putty.exe D01FDB5AAE8F112526040A39B0BFB9E27D813003178645E65F8D1CFDB2A26C87 "$putty/w64/putty.exe"
+Get-PinnedFile putty85-putty-0.85.tar.gz 13FD4DB2936D03B73812A7BCC2A658E4DD29CC776A56C3670A7FC6F1A0EE8AF8 "$putty/putty-0.85.tar.gz"
 Get-PinnedFile clay.h 54AEF6D5F96B14E296BEBB6DB4A755543E98FD7E6C188411AFB2F22A4B4F7728 "$clay/clay.h"
 Get-PinnedFile clay-LICENSE 5DD30F9F52093076B7574458F5EFB8242FE6CBBD4669D4A2914E7616810D0DF8 "$clay/LICENSE.md"
 Get-PinnedFile stb_image.h DFC2AADDA6295F67F677587773F25E5BF8C8AD427ED0DB7C518525C91E72E020 "$stb/stb_image.h"

@@ -2,8 +2,8 @@
 #include <stdint.h>
 #include <stddef.h>
 
-enum { HIDE=2, ALERT=4, HAND=8, PAINT=16, SCAN_USB=32, FIND_CUBE=64 };
-enum { START=1, CLICK, MOVE, USB, HOME, TAB, ENTER, BACK, RESIZE, CUBE_EVENT, STOP };
+enum { HIDE=2, ALERT=4, HAND=8, PAINT=16, SCAN_USB=32, FIND_CUBE=64, CHECK_KIT=128 };
+enum { START=1, CLICK, MOVE, USB, HOME, TAB, ENTER, BACK, RESIZE, CUBE_EVENT, KIT_EVENT, STOP };
 enum { STM=1, NORDIC=2, FTDI=4, FAILED=8, DFU=16, USB_FAMILIES=STM|NORDIC|FTDI|DFU };
 enum { CUBE_MISSING, CUBE_INSTALLED, CUBE_PORTABLE, CUBE_CUSTOM, CUBE_BAD_PATH };
 enum { DFU_IDLE, DFU_BUSY, DFU_NONE, DFU_SINGLE, DFU_MULTIPLE, DFU_ERROR, DFU_UNKNOWN, DFU_TIMEOUT, DFU_STALE };
@@ -11,6 +11,8 @@ typedef struct {
     int32_t source, state, count;
     char version[16], index[12], serial[40];
 } DfuReport;
+enum { KIT_IDLE, KIT_BUSY, KIT_GOOD, KIT_CHANGED, KIT_MISSING, KIT_INVALID, KIT_UNAVAILABLE };
+typedef struct { int32_t state, checked, errors; char path[68]; } KitReport;
 
 // Keep the software frame below 16 MiB even on a 4K external display.
 enum { MAX_W=2560, MAX_H=1600 };
@@ -35,7 +37,7 @@ static inline View viewport(int w,int h,float dpi){
 }
 
 // Both targets are little-endian. Send one request then wait for one reply.
-typedef struct { int32_t event, x, y, devices, tray; View view; DfuReport cube; } Request;
+typedef struct { int32_t event, x, y, devices, tray; View view; union { DfuReport cube; KitReport kit; }; } Request;
 typedef struct { uint32_t flags; } Reply;
 typedef uint8_t Frame[MAX_W*MAX_H*4];
 

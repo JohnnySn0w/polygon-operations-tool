@@ -26,7 +26,7 @@ static int desktop(bool smoke){
     bool stopped=false;
     while(transfer(output[0],&q,sizeof(q),false)){
         if(q.event==STOP){stopped=true;break;}
-        if(q.event<START || q.event>CUBE_EVENT || (q.devices&~(USB_FAMILIES|FAILED))) break;
+        if(q.event<START || q.event>KIT_EVENT || (q.devices&~(USB_FAMILIES|FAILED))) break;
         if(q.event==START || q.event==RESIZE){
             if(q.view.pixels.w<1 || q.view.pixels.w>MAX_W || q.view.pixels.h<1 || q.view.pixels.h>MAX_H ||
                q.view.layout.w<840 || q.view.layout.w>32000 || q.view.layout.h<670 || q.view.layout.h>32000) break;
@@ -94,10 +94,21 @@ static int tests(void){
     dispatch(TOOL+2);dispatch(FAMILY);dispatch(MATCH);
     CHECK(!dispatch(PREFLIGHT) && ui.page==PREFLIGHT);
     CHECK(!dispatch(LIST_DFU) && report.state==DFU_SINGLE);
+    dispatch(DEMO_NONE); CHECK(report.state==DFU_NONE);
+    dispatch(DEMO_MANY); CHECK(report.state==DFU_MULTIPLE);
+    dispatch(DEMO_EXPIRE); CHECK(report.state==DFU_STALE);
+    dispatch(DEMO_FAILED); CHECK(report.state==DFU_ERROR);
+    dispatch(RECHECK); dispatch(SERIAL_SETUP); dispatch(OPEN_TERMINAL);
+    CHECK(ui.page==SERIAL_SETUP && !terminal_pid);
     dispatch(SIMULATE);
     dispatch(TOOL+2);dispatch(FAMILY);dispatch(MATCH);
     // Exercise the real core/host protocol without sending these flags to a host.
     ui.testing=false;
+    dispatch(SETUP);
+    CHECK(dispatch(VERIFY_KIT)==CHECK_KIT && !dispatch(VERIFY_KIT));
+    update((Request){.event=KIT_EVENT,.kit={.state=KIT_GOOD,.checked=22}});
+    CHECK(kit.state==KIT_GOOD && kit.checked==22);
+    dispatch(TOOL+2);dispatch(FAMILY);dispatch(MATCH);
     CHECK(dispatch(PREFLIGHT)==FIND_CUBE);
     CHECK(!dispatch(LIST_DFU));
     update((Request){.event=CUBE_EVENT,.cube={.source=CUBE_INSTALLED}});
@@ -144,11 +155,15 @@ static int tests(void){
             ui.page=page;
             CHECK(!check_layout());
         }
+        kit=(KitReport){.state=KIT_CHANGED,.errors=1,.path="tools/windows/blueeye/tools/connectivity_4.1.4_usb_with_s140.zip"};
+        CHECK(!check_layout());
         dispatch(TOOL+2); CHECK(!check_layout());
         dispatch(FAMILY+2); CHECK(!check_layout());
         dispatch(MATCH+6); CHECK(!check_layout());
         dispatch(FAMILY+1); CHECK(!check_layout());
         dispatch(MATCH+3); CHECK(!check_layout());
+        dispatch(SERIAL_SETUP); CHECK(!check_layout());
+        update((Request){.event=BACK}); CHECK(ui.page==REVIEW);
         dispatch(PREFLIGHT); CHECK(!check_layout());
         report=(DfuReport){.source=CUBE_CUSTOM,.state=DFU_SINGLE,.index="USB1",.serial="012345678901234567890123"};
         CHECK(!check_layout());
@@ -181,6 +196,13 @@ int main(int argc,char **argv){
     if(!sep){fprintf(stderr,"Invalid executable location: %s\n",root);return 1;}
     *sep=0;
     if(chdir(root)){perror(root);return 1;}
+    if(argc==2 && !strcmp(argv[1],"--verify")){
+        const char *host=IsWindows()?"runtime/windows/desktop.exe":"runtime/linux/desktop";
+        int pid,code;
+        if(posix_spawn(&pid,host,NULL,NULL,(char *[]){(char *)host,"--verify",NULL},environ) ||
+           waitpid(pid,&code,0)!=pid || code) return 1;
+        return 0;
+    }
     signal(SIGPIPE,SIG_IGN);
     uint32_t size=Clay_MinMemorySize();
     void *arena=calloc(1,size);
@@ -204,6 +226,7 @@ int main(int argc,char **argv){
         if(argc>2 && !strcmp(argv[2],"synetica")) dispatch(TOOL+2);
         if(argc>2 && !strcmp(argv[2],"models")) {dispatch(TOOL+2);dispatch(FAMILY+2);}
         if(argc>2 && !strcmp(argv[2],"review")) {dispatch(TOOL+2);dispatch(FAMILY+1);dispatch(MATCH+3);}
+        if(argc>2 && !strcmp(argv[2],"serial")) {dispatch(TOOL+2);dispatch(FAMILY+1);dispatch(MATCH+3);dispatch(SERIAL_SETUP);}
         if(argc>2 && !strcmp(argv[2],"multisensor")) dispatch(TOOL+3);
         if(argc>2 && (!strcmp(argv[2],"dfu") || !strcmp(argv[2],"dfu-demo"))){
             ui.simulation=!strcmp(argv[2],"dfu-demo");
@@ -213,6 +236,6 @@ int main(int argc,char **argv){
         draw();
         return !snapshot("preview.png");
     }
-    fprintf(stderr,"Options: --test, --smoke, --snapshot [library|devices|package|synetica|models|review|multisensor|dfu|dfu-demo] [WxH]\n");
+    fprintf(stderr,"Options: --test, --smoke, --verify, --snapshot [library|devices|package|synetica|models|review|multisensor|dfu|dfu-demo|serial] [WxH]\n");
     return 2;
 }

@@ -53,6 +53,7 @@ static int inventory(void) {
 #endif
 
 #include "cube.h"
+#include "verify.h"
 static CubeScan cube;
 static bool cube_changed;
 static SDL_Window *window;
@@ -110,7 +111,8 @@ static bool present(void){
     return SDL_RenderPresent(renderer);
 }
 static bool send_event(int event,int x,int y){
-    Request q={event,x,y,devices,tray!=NULL,view,cube.report};
+    Request q={event,x,y,devices,tray!=NULL,view,{.cube=cube.report}};
+    if(event==KIT_EVENT) q.kit=kit_result;
     Reply r;
     if(fwrite(&q,sizeof(q),1,stdout)!=1 || fflush(stdout)) return false;
     if(event==STOP) return true;
@@ -129,6 +131,13 @@ static bool send_event(int event,int x,int y){
         if(r.flags & SCAN_USB) cube_start(&cube);
         else if(!cube.process) cube_find(&cube);
         cube_changed=true;
+    }
+    if((r.flags & CHECK_KIT) && !worker){
+        worker=SDL_CreateThread(verify_worker,"verify-kit",&kit_result);
+        if(!worker){
+            kit_result=(KitReport){.state=KIT_UNAVAILABLE};
+            return send_event(KIT_EVENT,0,0);
+        }
     }
     return true;
 }
@@ -175,6 +184,12 @@ static SDL_Window *create_window(void){
 }
 
 int main(int argc,char **argv){
+    if(argc==2 && !strcmp(argv[1],"--verify")){
+        int state=verify_files(&kit_result,true);
+        if(state==KIT_INVALID) fprintf(stderr,"Missing or invalid SHA256SUMS\n");
+        printf("%d files checked, %d mismatches\n",kit_result.checked,kit_result.errors);
+        return state==KIT_GOOD?0:1;
+    }
     if(argc==2 && !strcmp(argv[1],"--probe")){
         char cwd[4096];
 #ifdef _WIN32
@@ -254,6 +269,11 @@ int main(int argc,char **argv){
             }
             next=SDL_GetTicks()+2000;
         }
+        if(worker && SDL_GetThreadState(worker)==SDL_THREAD_COMPLETE){
+            SDL_WaitThread(worker,NULL);
+            worker=NULL;
+            if(!send_event(KIT_EVENT,0,0)) goto error;
+        }
         if(cube_poll(&cube) || cube_changed){
             cube_changed=false;
             if(!send_event(CUBE_EVENT,0,0)) goto error;
@@ -261,6 +281,7 @@ int main(int argc,char **argv){
     }
     if(cube.process) cube_finish(&cube,DFU_STALE);
     send_event(STOP,0,0);
+    if(worker) SDL_WaitThread(worker,NULL);
     if(tray) SDL_DestroyTray(tray);
     if(hand) SDL_DestroyCursor(hand);
     SDL_DestroyTexture(texture);
@@ -270,6 +291,7 @@ int main(int argc,char **argv){
     return 0;
 error:
     fprintf(stderr,"Polygon desktop error: %s\n",SDL_GetError());
+    if(worker) SDL_WaitThread(worker,NULL);
     if(cube.process) cube_finish(&cube,DFU_STALE);
     SDL_Quit();
     return 1;

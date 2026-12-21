@@ -56,6 +56,16 @@ static const char *status(int i){
 }
 static char message[180];
 static int children[4];
+static int terminal_pid;
+static KitReport kit;
+static const char *terminal_path(void){
+    if(IsWindows()) return "tools/windows/putty/putty.exe";
+    if(!access("tools/linux/putty/putty",X_OK)) return "tools/linux/putty/putty";
+    return "/usr/bin/putty";
+}
+static bool terminal_present(void){
+    return !access(terminal_path(),IsWindows()?F_OK:X_OK);
+}
 static int start_tool(const char *path,int *child,const char *option){
     char folder[PATH_MAX],exe[PATH_MAX];
     if(!realpath(path,exe)) return errno;
@@ -74,7 +84,8 @@ static int start_tool(const char *path,int *child,const char *option){
 
 enum { LIBRARY=1, DEVICES, SETUP, MINIMIZE, SIMULATE, REFRESH, DETAILS, OFFLINE,
        FAMILIES, VARIANTS, REVIEW, RECHECK, PREFLIGHT, LIST_DFU, FIND_AGAIN,
-       TOOL=20, FAMILY=30, MATCH=40 };
+       SERIAL_SETUP, OPEN_TERMINAL, VERIFY_KIT,
+       TOOL=20, FAMILY=30, MATCH=40, DEMO_NONE=60, DEMO_MANY, DEMO_EXPIRE, DEMO_FAILED };
 static struct {
     int page,device,focus,selected;
     bool simulation,tray,testing;
@@ -168,17 +179,41 @@ static void row(const char *title,const char *copy,int id,const char *action){
     }
 }
 #include "firmware.h"
+static void kit_status(void){
+    static char detail[150];
+    Clay_Color color=sub;
+    const char *title="Check this USB copy";
+    const char *text="Compare packaged files with the SHA-256 list.";
+    switch(kit.state){
+        case KIT_BUSY: title="Checking files...";text="You can continue using the launcher.";break;
+        case KIT_GOOD:
+            snprintf(detail,sizeof(detail),"%d files matched",kit.checked);
+            title=detail;text="All listed files passed the last check.";color=green;break;
+        case KIT_CHANGED:case KIT_MISSING:
+            snprintf(detail,sizeof(detail),"%d issues  /  First %s",kit.errors,kit.state==KIT_MISSING?"missing or unreadable":"changed");
+            title=detail;text=kit.path;color=orange;break;
+        case KIT_INVALID: title="Missing or invalid SHA256SUMS";text="Restore a complete copy of the kit.";color=orange;break;
+        case KIT_UNAVAILABLE: title="Check unavailable";text="Restart the launcher and try again.";color=orange;break;
+    }
+    CLAY_AUTO_ID({.layout={.sizing={GROW,FIX(40)},.childAlignment=MIDDLE,.childGap=12}}){
+        label(title,16,true,color);
+        label(text,15,false,sub);
+        spacer();
+        if(kit.state!=KIT_BUSY) button(VERIFY_KIT,kit.state?"Check again":"Verify files",128,PRIMARY);
+    }
+}
 static void content(void){
     CLAY_AUTO_ID({.layout={.sizing={GROW,FIX(40)},.childAlignment=MIDDLE}}){
         label(ui.page==LIBRARY?"Tool library":ui.page==DEVICES?"Devices":
               ui.page==DETAILS?tools[ui.selected].name:ui.page==SETUP?"Portable kit":
               ui.page==PREFLIGHT?"USB DFU check":
+              ui.page==SERIAL_SETUP?"Serial setup":
               ui.page==FAMILIES?"Identify your enLink":ui.page==VARIANTS?family_names[family]:
               variants[selection].label,30,true,ink);
         spacer();
         if(ui.page==LIBRARY||ui.page==DEVICES)
             button(SIMULATE,ui.simulation?"End simulation":"Simulate USB",144,ui.simulation?PRIMARY:PLAIN);
-        else if(ui.page==PREFLIGHT) button(RECHECK,"Back to image",150,SECONDARY);
+        else if(ui.page==PREFLIGHT || ui.page==SERIAL_SETUP) button(RECHECK,"Back to image",150,SECONDARY);
         else {
             if(ui.page==REVIEW && family!=MULTI) button(FAMILY+family,"Change model",138,SECONDARY);
             else button(REFRESH,"Back to tools",138,PLAIN);
@@ -226,11 +261,12 @@ static void content(void){
             row(tools[i].name,p?p:i==0?"The current WPF release requires Windows.":
                 i==2?"enLink 7.17  /  915H  /  Model and sensor guide":"US 0.16.6  /  Firmware review",TOOL+i,status(i));
         }
-        label("Portable mode  /  Tools open in their own windows. No writes are triggered by discovery.",16,false,sub);
+        kit_status();
     }else if(ui.page==FAMILIES) family_view();
     else if(ui.page==VARIANTS) variant_view();
     else if(ui.page==REVIEW) review_view();
     else if(ui.page==PREFLIGHT) preflight_view();
+    else if(ui.page==SERIAL_SETUP) serial_view();
     else{
         int i=ui.selected;
         row("Availability",status(i),0,NULL);
@@ -291,6 +327,20 @@ static int dispatch(int id){
     }else if(id==REFRESH) ui.page=LIBRARY;
     else if(id==DETAILS) ui.page=DEVICES;
     else if(id>=LIBRARY && id<=SETUP) ui.page=id;
+    else if(id==VERIFY_KIT && ui.page==SETUP && kit.state!=KIT_BUSY && !ui.testing){
+        kit=(KitReport){.state=KIT_BUSY};
+        return CHECK_KIT;
+    }else if(id==SERIAL_SETUP && ui.page==REVIEW && family!=MULTI) ui.page=SERIAL_SETUP;
+    else if(id==OPEN_TERMINAL && ui.page==SERIAL_SETUP && terminal_present() && !ui.simulation && !ui.testing){
+        if(terminal_pid) strcpy(message,"PuTTY is already open");
+        else if(start_tool(terminal_path(),&terminal_pid,NULL)){
+            terminal_pid=0;
+            strcpy(message,"Could not start PuTTY");
+        }else strcpy(message,"PuTTY opened  /  Select Serial");
+    }else if(ui.page==PREFLIGHT && ui.simulation && id>=DEMO_NONE && id<=DEMO_FAILED){
+        const int states[]={DFU_NONE,DFU_MULTIPLE,DFU_STALE,DFU_ERROR};
+        report=(DfuReport){.state=states[id-DEMO_NONE]};
+    }
     else if((id==PREFLIGHT && ui.page==REVIEW && family!=MULTI) ||
             (id==FIND_AGAIN && ui.page==PREFLIGHT)){
         ui.page=PREFLIGHT;
@@ -325,6 +375,15 @@ static int update(Request q){
     int flags=PAINT;
     int old=ui.device;
     ui.device=q.devices;
+    if(q.event==KIT_EVENT){
+        kit=q.kit;
+        kit.path[sizeof(kit.path)-1]=0;
+        if(ui.page!=SETUP) strcpy(message,kit.state==KIT_GOOD?"Kit check passed":"Check Package for file issues");
+    }
+    if(terminal_pid && waitpid(terminal_pid,NULL,WNOHANG)==terminal_pid){
+        terminal_pid=0;
+        strcpy(message,"PuTTY closed");
+    }
     if(!ui.simulation && ui.page==PREFLIGHT && (q.event==CUBE_EVENT || q.event==USB)){
         report=q.cube;
         report.version[sizeof(report.version)-1]=0;
@@ -347,9 +406,9 @@ static int update(Request q){
     }else if(q.event==CLICK || q.event==ENTER){
         flags|=dispatch(q.event==CLICK?hit(q.x,q.y):ui.focus);
     }else if(q.event==HOME) dispatch(LIBRARY);
-    else if(q.event==BACK) dispatch(ui.page==PREFLIGHT?RECHECK:ui.page==REVIEW && family!=MULTI?FAMILY+family:ui.page==VARIANTS?TOOL+2:LIBRARY);
+    else if(q.event==BACK) dispatch(ui.page==PREFLIGHT || ui.page==SERIAL_SETUP?RECHECK:ui.page==REVIEW && family!=MULTI?FAMILY+family:ui.page==VARIANTS?TOOL+2:LIBRARY);
     else if(q.event==USB && !ui.simulation && (ui.device & ~old & USB_FAMILIES)){
-        if(ui.page==FAMILIES || ui.page==VARIANTS || ui.page==REVIEW || ui.page==PREFLIGHT)
+        if(ui.page==FAMILIES || ui.page==VARIANTS || ui.page==REVIEW || ui.page==PREFLIGHT || ui.page==SERIAL_SETUP)
             strcpy(message,"USB change  /  See Devices");
         else dispatch(DEVICES);
         flags|=ALERT;

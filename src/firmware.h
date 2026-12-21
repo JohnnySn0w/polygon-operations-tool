@@ -51,7 +51,26 @@ static void preflight_view(void){
         ui.device&FAILED?"System USB inventory unavailable. The CLI can still scan.":
         "No 0483:DF11 bootloader detected. Check the device and cable.",0,NULL);
     row(title,detail,found && !busy?LIST_DFU:0,demo?"Try scan":"Scan USB");
-    row("Confirm identity","Compare the serial with the intended unit. USB identity alone cannot confirm sensor options.",0,NULL);
+    if(demo){
+        CLAY_AUTO_ID({.layout={.sizing={GROW,FIX(70)},.childAlignment=MIDDLE,.childGap=10}}){
+            label("Simulate",17,true,sub);
+            button(DEMO_NONE,"No device",120,SECONDARY);
+            button(DEMO_MANY,"Two devices",132,SECONDARY);
+            button(DEMO_EXPIRE,"Expired",110,SECONDARY);
+            button(DEMO_FAILED,"Scan error",120,SECONDARY);
+        }
+    }else row("Confirm identity","Compare the serial with the intended unit. USB identity alone cannot confirm sensor options.",0,NULL);
+}
+static void serial_view(void){
+    bool present=terminal_present();
+    label(variants[selection].label,19,true,brand);
+    row(present?"PuTTY configuration":"PuTTY unavailable",
+        ui.simulation?"Simulation keeps all terminal sessions closed.":present?terminal_path():
+        IsWindows()?"Restore tools/windows/putty/putty.exe from the bench kit.":"Install the Ubuntu putty package or use your preferred serial terminal.",
+        present && !ui.simulation?OPEN_TERMINAL:0,"Open PuTTY");
+    row("1    Select Serial","Use the normal device port after leaving DFU. Check the port again after reconnecting.",0,NULL);
+    row("2    Set the line parameters","115200 baud   /   8 data bits   /   1 stop bit   /   No parity",0,NULL);
+    row("3    Verify service","Check join settings, ADR and 15-minute reports in ExactAire. Keep terminal logging off.",0,NULL);
 }
 
 // CRC32 is a quick copy check. The importer pins the entire source ZIP by SHA-256.
@@ -90,7 +109,7 @@ static bool firmware_action(int id){
             selection=NIMAGES-1;
         }else if(id>=MATCH && id<MATCH+NIMAGES && ui.page==VARIANTS && variants[id-MATCH].family==family){
             selection=id-MATCH;
-        }else if(id!=RECHECK || (ui.page!=REVIEW && ui.page!=PREFLIGHT)) return false;
+        }else if(id!=RECHECK || (ui.page!=REVIEW && ui.page!=PREFLIGHT && ui.page!=SERIAL_SETUP)) return false;
         file_state=inspect_file(selection);
         ui.page=REVIEW;
     }
@@ -171,6 +190,6 @@ static void review_view(void){
     }else{
         row("Before service","Confirm the exact sensor options and region. Securely preserve the device join settings.",0,NULL);
         row("Service tools","STM32CubeProgrammer over USB DFU and PuTTY at 115200 baud, 8N1.",PREFLIGHT,"Check DFU");
-        row("After service","Check join settings, ADR on and 15-minute reporting in ExactAire.",0,NULL);
+        row("After service","Check join settings, ADR on and 15-minute reporting in ExactAire.",SERIAL_SETUP,"Serial setup");
     }
 }

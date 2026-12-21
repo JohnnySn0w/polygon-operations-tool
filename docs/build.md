@@ -14,12 +14,21 @@ The Windows kit includes BlueEye Toolbox and the Rust Modbus configurator. The U
 
 The Linux configurator requires a graphical desktop with OpenGL, X11 or Wayland libraries, and libudev. The launch script defaults XDG_DATA_HOME to ~/.local/share when unset. Linux opening of bundled reference documents is unsupported in the upstream tool. The portable folder does not install graphics drivers or change serial device permissions.
 
+## Check a USB copy
+
+Open **Package → Verify files** after extracting or copying the kit. The check runs in the background, hashes every listed file for both platforms and shows the first problem and total number of issues. Restore a failed copy from the trusted original and check again. For all failing paths use one of these commands from the extracted folder.
+
+* Windows PowerShell — `Start-Process -FilePath .\Polygon.com -ArgumentList '--verify' -Wait -PassThru -RedirectStandardOutput "$env:TEMP\kit-out.txt" -RedirectStandardError "$env:TEMP\kit-errors.txt"` returns a process whose ExitCode is zero on success. Check the two files in the temporary folder for the summary and any failures.
+* Ubuntu — `sh polygon.sh --verify`, or independently run `sha256sum -c SHA256SUMS`.
+
+The verification command skips the window and artwork. It still needs the platform runtime. The manifest detects accidental corruption. It does not authenticate a modified kit or check extra files. Keep an independently trusted copy of the archive digest.
+
 ## Check Synetica USB DFU
 
 1. Choose **Synetica Firmware → Identify**. Check the enclosure, printed model and sensor. Open **Check DFU** on the image review screen. A detected STM32 bootloader can also lead you to this chooser through **Devices**.
 2. Look for the CLI location and the independent USB inventory. **Find again** repeats the location check. If the CLI is missing, use a trusted [STM32CubeProgrammer installation](https://www.st.com/en/development-tools/stm32cubeprog.html). This build includes no ST installer or drivers.
 3. Choose **Scan USB**. The only command is `STM32_Programmer_CLI -l usb`, the USB list operation in [ST's interface guide](https://wiki.st.com/stm32mpu/wiki/STM32CubeProgrammer). Compare the displayed serial with the intended unit. If several devices appear, isolate the intended one and repeat. The result expires after 30 seconds or a detected USB inventory change. Rescan after swapping identical devices, which may share an inventory bit.
-4. For a dry run, choose **Simulate USB → Synetica**, select a model, then **Check DFU → Try scan**. This example uses a synthetic serial and runs no external tool. Return to **Tools → End simulation** before a live scan.
+4. For a dry run, choose **Simulate USB → Synetica**, select a model, then **Check DFU → Try scan**. This example uses a synthetic serial and runs no external tool. Rehearse **No device**, **Two devices**, **Expired** and **Scan error**, then choose **Try scan** to restore the single-device example. Return to **Tools → End simulation** before a live scan.
 
 The CLI must be named STM32_Programmer_CLI.exe on Windows or STM32_Programmer_CLI on Linux. The optional POLYGON_CUBE_BIN environment variable names an absolute directory containing the CLI. Set it before starting the launcher. An invalid override stops discovery. Otherwise the launcher checks the following locations in order. Use trusted folders with the complete vendor installation and its dependencies.
 
@@ -29,6 +38,12 @@ The CLI must be named STM32_Programmer_CLI.exe on Windows or STM32_Programmer_CL
 | Ubuntu | tools/linux/cube/bin | ~/STMicroelectronics/STM32Cube/STM32CubeProgrammer/bin, /opt/STMicroelectronics/STM32Cube/STM32CubeProgrammer/bin, /opt/STM32CubeProgrammer/bin |
 
 The CLI runs without a shell. The scan sends no firmware path, connect, read-memory, erase or write command. Verify drivers on Windows and USB access on Ubuntu. The launcher does not elevate permissions. A successful scan establishes only that the CLI reported a DFU interface.
+
+## Serial setup
+
+On the Synetica image review screen choose **Serial setup**. The bench kit includes the [standalone Windows PuTTY 0.85 release](https://www.chiark.greenend.org.uk/~sgtatham/putty/releases/0.85.html) and notices/PuTTY.txt. On Ubuntu the launcher checks tools/linux/putty/putty and /usr/bin/putty. The Linux terminal is optional and supplied separately.
+
+**Open PuTTY** starts the configuration window without specifying a session or opening a port. The launcher does not enter settings for you. For normal serial service, verify the port again after leaving DFU and use Serial, 115200 baud, 8 data bits, one stop bit and no parity. Confirm the unit before opening the connection. PuTTY can send commands, use saved defaults and persist preferences on the host. Keep logging off and keep device secrets out of the kit. Simulation disables the external launch.
 
 ## Build from a Windows checkout
 
@@ -41,14 +56,14 @@ $env:WSLENV="POLYGON_DIST:$env:WSLENV"
 wsl.exe -d Ubuntu --exec python3 scripts/unpack.py
 wsl.exe -d Ubuntu --exec python3 scripts/localize.py
 ./scripts/desktop.ps1
-./scripts/stage.ps1 -WithBlueEye -BuildModbus
+./scripts/stage.ps1 -WithBlueEye -BuildModbus -WithPuTTY
 wsl.exe -d Ubuntu --exec bash scripts/modbus-linux.sh
 wsl.exe -d Ubuntu --exec bash scripts/core.sh
 ./scripts/test.ps1 -Kit $env:POLYGON_DIST
 wsl.exe -d Ubuntu --exec python3 scripts/package.py
 ```
 
-For the private review build set POLYGON_DIST to dist-dfu before building. Replace the final packaging command with the following commands. Use the original reviewed ZIP. Keep it outside the checkout and the portable directory.
+For the private review build set POLYGON_DIST to dist-bench before building. Replace the final packaging command with the following commands. Use the original reviewed ZIP. Keep it outside the checkout and the portable directory.
 
 ```powershell
 $source = (wsl.exe -d Ubuntu --exec wslpath -u "$HOME/Downloads/Firmware_Production.zip").Trim()
@@ -59,7 +74,7 @@ if ($LASTEXITCODE) { throw "Firmware intake failed" }
 wsl.exe -d Ubuntu --exec python3 scripts/package.py --review-source "$source"
 ```
 
-This creates Polygon-Operations-DFU.zip. Use `scripts/firmware.py --verify <source-zip> --kit <extracted-directory>` with Python 3 to compare an extracted copy. Updating the catalog in scripts/firmware.py requires a fresh review and a core rebuild. The build generates the C table from that same catalog. There is no runtime Python dependency.
+This creates Polygon-Operations-Bench.zip. Packaging also stages the guide and SHA256SUMS. Repackage after each change or add `--stage-only` to regenerate the local kit without writing a ZIP. Use `scripts/firmware.py --verify <source-zip> --kit <extracted-directory>` with Python 3 to compare an extracted copy. Updating the catalog in scripts/firmware.py requires a fresh review and a core rebuild. The build generates the C table from that same catalog. There is no runtime Python dependency.
 
 The dependency script verifies pinned downloads. The unpack step creates a dedicated Linux compiler cache and records its path in .cache/ccdir. Localize converts only the cached build tools to ELF so WSL does not invoke Windows for the compiler. Repeat these steps only after changing the compiler or losing its cache. Run core.sh again after editing layout or policy, and desktop.ps1 after changing SDL or OS code. Rebuild both sides after a wire format change.
 
@@ -71,7 +86,7 @@ The GUI build requests the Windows subsystem from Cosmopolitan through GetMessag
 
 * **--test** checks ten viewport sizes, action hit boxes, VID/PID mapping, the arrival policy, simulated navigation, suppression of real tool starts and a child process that checks its working directory.
 * **--smoke** starts the desktop helper with a hidden SDL window, inventories USB identifiers, attempts to construct a tray menu, resizes twice and checks pixels on all four output edges. No firmware or hardware commands are sent.
-* **--snapshot library 1366x768** writes preview.png beside the executable using the actual Clay renderer. The view can also be devices, package, synetica, models, review, multisensor, dfu or dfu-demo. Snapshots use illustrative device and CLI states.
+* **--snapshot library 1366x768** writes preview.png beside the executable using the actual Clay renderer. The view can also be devices, package, synetica, models, review, serial, multisensor, dfu or dfu-demo. Snapshots use illustrative device and CLI states.
 * scripts/test.ps1 compares the launcher checksum across operating systems. Repeat against an extracted folder whose name contains spaces. For a physical acceptance test repeat with different USB drive letters, a clean Ubuntu desktop and an unplugged network.
 
 The proof polls for known USB families every two seconds. It groups matching hardware of a given family, so a second identical device will not trigger a second arrival. A new family raises the window and shows the Devices view. There are no background writes, per-device rules, native toast notifications or auto-open yet. The renderer fits the available aspect ratio, caps the software frame at 2560 by 1600 and supports ASCII text. Package status checks executable presence and selected BlueEye files. It does not validate drivers. Treat the kit as a local, unsigned engineering build. Validate redistribution of vendor binaries, firmware, fonts, product images, third-party notices and source offers before field distribution.
