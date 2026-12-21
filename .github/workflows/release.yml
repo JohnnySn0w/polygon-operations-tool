@@ -1,0 +1,59 @@
+name: Portable beta release
+run-name: Portable beta / ${{ inputs.tag || github.ref_name }}
+
+on:
+  push:
+    tags: ['v*-beta.*']
+    branches: ['codex/synetica-dfu']
+    paths:
+      - '.github/workflows/release.yml'
+      - 'scripts/release.py'
+      - 'releases/**'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing beta tag to verify and publish
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: portable-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.event_name == 'push' || github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Check private repository and publish only a verified beta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+        run: python3 scripts/release.py ci
+      - name: Save release receipt for SSH clients
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f "$RUNNER_TEMP/receipt.json"
+          cat "$RUNNER_TEMP/receipt.json" >> "$GITHUB_STEP_SUMMARY"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          ref=refs/heads/codex/release-status
+          previous=()
+          if git ls-remote --exit-code origin "$ref" >/dev/null; then
+            git fetch --no-tags origin "$ref"
+            previous=(-p "$(git rev-parse FETCH_HEAD)")
+          fi
+          blob=$(git hash-object -w "$RUNNER_TEMP/receipt.json")
+          tree=$(printf '100644 blob %s\treceipt.json\n' "$blob" | git mktree)
+          commit=$(git commit-tree "$tree" "${previous[@]}" -m "Release receipt for run $GITHUB_RUN_ID")
+          git push origin "$commit:$ref"
