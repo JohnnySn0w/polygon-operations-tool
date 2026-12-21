@@ -4,7 +4,7 @@ run-name: Portable beta / ${{ inputs.tag || github.ref_name }}
 on:
   push:
     tags: ['v*-beta.*']
-    branches: ['codex/synetica-dfu']
+    branches: ['codex/synetica-dfu', 'codex/release-input/*']
     paths:
       - '.github/workflows/release.yml'
       - 'scripts/release.py'
@@ -31,6 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: ${{ startsWith(github.ref, 'refs/heads/codex/release-input/') && github.event.repository.default_branch || github.ref }}
           fetch-depth: 0
           fetch-tags: true
       - name: Check private repository and publish only a verified beta

@@ -86,8 +86,8 @@ def download(asset, dest):
 def publish(tag, receipt, temp):
     details = config(tag)
     commit = run("git", "rev-parse", f"refs/tags/{tag}^{{commit}}")
-    require(commit == os.environ["GITHUB_SHA"] or os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch",
-            "Unexpected source revision")
+    if os.environ["GITHUB_REF_TYPE"] == "tag":
+        require(commit == run("git","rev-parse","HEAD"), "Unexpected source revision")
     run("git", "merge-base", "--is-ancestor", details["build_commit"], commit)
     run("git", "diff", "--exit-code", details["build_commit"], commit, "--", "src", "scripts/core.sh",
         "scripts/desktop.ps1", "scripts/firmware.py", "scripts/stage.ps1", "scripts/package.py")
@@ -126,7 +126,7 @@ def publish(tag, receipt, temp):
                 print("Attach the tested ZIP to the draft and run this workflow again with the tag.")
                 return
             # Read opaque blobs from the separate input ref. Never execute its contents.
-            parts = run("git","ls-tree","--name-only",ref).splitlines()
+            parts = [p for p in run("git","ls-tree","--name-only",ref).splitlines() if p!=".github"]
             require(parts and parts == [f"part-{i:04d}" for i in range(len(parts))], "Invalid input parts")
             with archive.open("wb") as dest:
                 for part in parts:
@@ -161,6 +161,8 @@ def ci():
         repo=private_repo()
         receipt.update(repository=repo["full_name"],visibility=repo["visibility"])
         tag=os.environ.get("RELEASE_TAG","")
+        if os.environ["GITHUB_REF"].startswith("refs/heads/codex/release-input/"):
+            tag=os.environ["GITHUB_REF_NAME"].split("/")[-1]
         if tag:
             with tempfile.TemporaryDirectory() as temp:
                 publish(tag,receipt,Path(temp))

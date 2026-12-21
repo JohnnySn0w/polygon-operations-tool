@@ -12,6 +12,7 @@ Portable desktop launcher for a field technician's Windows and Ubuntu USB kit. O
 | [Firmware review](docs/firmware-review.md) | Synetica model and sensor table, US multisensor release and commissioning gaps |
 | [Build and verification](docs/build.md) | Reproduce the proof of concept and check a USB kit |
 | [Bench results](docs/verification.md) | Observed platform behavior, checksums and remaining hardware checks |
+| [GitHub releases](docs/releases.md) | Publish and verify the tested private portable ZIP |
 
 Target platforms for the proof are Windows x64 and Ubuntu x86-64. A shared executable does not make a Windows vendor application run on Linux.
 
