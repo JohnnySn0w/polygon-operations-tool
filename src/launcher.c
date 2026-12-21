@@ -73,7 +73,8 @@ static int start_tool(const char *path,int *child,const char *option){
 }
 
 enum { LIBRARY=1, DEVICES, SETUP, MINIMIZE, SIMULATE, REFRESH, DETAILS, OFFLINE,
-       FAMILIES, VARIANTS, REVIEW, RECHECK, TOOL=20, FAMILY=30, MATCH=40 };
+       FAMILIES, VARIANTS, REVIEW, RECHECK, PREFLIGHT, LIST_DFU, FIND_AGAIN,
+       TOOL=20, FAMILY=30, MATCH=40 };
 static struct {
     int page,device,focus,selected;
     bool simulation,tray,testing;
@@ -148,6 +149,7 @@ static const char *summary(void){
     if(m&FAILED) return "USB inventory unavailable";
     if(!m) return "No matching USB hardware";
     if(m==STM) return "Shared STM32 device  /  0483:5740";
+    if(m==DFU) return "STM32 USB bootloader  /  0483:DF11";
     if(m==NORDIC) return "Nordic dongle candidate";
     if(m==FTDI) return "FTDI adapter  /  0403:6001";
     return "Multiple USB families detected";
@@ -170,11 +172,13 @@ static void content(void){
     CLAY_AUTO_ID({.layout={.sizing={GROW,FIX(40)},.childAlignment=MIDDLE}}){
         label(ui.page==LIBRARY?"Tool library":ui.page==DEVICES?"Devices":
               ui.page==DETAILS?tools[ui.selected].name:ui.page==SETUP?"Portable kit":
+              ui.page==PREFLIGHT?"USB DFU check":
               ui.page==FAMILIES?"Identify your enLink":ui.page==VARIANTS?family_names[family]:
               variants[selection].label,30,true,ink);
         spacer();
         if(ui.page==LIBRARY||ui.page==DEVICES)
             button(SIMULATE,ui.simulation?"End simulation":"Simulate USB",144,ui.simulation?PRIMARY:PLAIN);
+        else if(ui.page==PREFLIGHT) button(RECHECK,"Back to image",150,SECONDARY);
         else {
             if(ui.page==REVIEW && family!=MULTI) button(FAMILY+family,"Change model",138,SECONDARY);
             else button(REFRESH,"Back to tools",138,PLAIN);
@@ -208,8 +212,11 @@ static void content(void){
         if(mask()==FAILED) row("Discovery failed","Verify USB permissions or select a tool manually.",0,NULL);
         if(mask()&STM){
             row("Modbus Bridge","If the label says Modbus Bridge, use the configurator.",TOOL+1,ui.simulation?"View details":"Modbus");
-            row("Other enLink device","An IAQ Plus can use the same USB ID. Confirm the exact model before programming.",TOOL+2,"Synetica");
         }
+        if(mask()&DFU)
+            row("STM32 USB DFU","Bootloader detected. For Synetica, choose the model before scanning.",TOOL+2,"Synetica");
+        else if(mask()&STM)
+            row("Other enLink device","An IAQ Plus can use the same USB ID. Confirm the exact model before programming.",TOOL+2,"Synetica");
         if(mask()&NORDIC) row("Nordic USB device","A compatible dongle may be present. Check the adapter before opening BlueEye.",TOOL,"BlueEye");
         if(mask()&FTDI) row("FTDI USB adapter","This identifies an adapter. Select the downstream device in the configurator.",REFRESH,"All tools");
         if(ui.simulation) label("Example only. End the simulation to return to live discovery.",16,true,orange);
@@ -223,6 +230,7 @@ static void content(void){
     }else if(ui.page==FAMILIES) family_view();
     else if(ui.page==VARIANTS) variant_view();
     else if(ui.page==REVIEW) review_view();
+    else if(ui.page==PREFLIGHT) preflight_view();
     else{
         int i=ui.selected;
         row("Availability",status(i),0,NULL);
@@ -283,7 +291,19 @@ static int dispatch(int id){
     }else if(id==REFRESH) ui.page=LIBRARY;
     else if(id==DETAILS) ui.page=DEVICES;
     else if(id>=LIBRARY && id<=SETUP) ui.page=id;
-    else if(firmware_action(id)) return 0;
+    else if((id==PREFLIGHT && ui.page==REVIEW && family!=MULTI) ||
+            (id==FIND_AGAIN && ui.page==PREFLIGHT)){
+        ui.page=PREFLIGHT;
+        report=(DfuReport){0};
+        if(!ui.simulation && !ui.testing) return FIND_CUBE;
+    }else if(id==LIST_DFU && ui.page==PREFLIGHT && report.state!=DFU_BUSY){
+        if(ui.simulation){
+            report=(DfuReport){.state=DFU_SINGLE,.count=1,.index="USB1",.serial="DEMO1234"};
+        }else if(!ui.testing && report.source>=CUBE_INSTALLED && report.source<=CUBE_CUSTOM){
+            report.state=DFU_BUSY;
+            return SCAN_USB;
+        }
+    }else if(firmware_action(id)) return 0;
     else if(id==OFFLINE || (id>=TOOL && id<TOOL+2)){
         int i=id==OFFLINE?1:id-TOOL;
         if(ui.page==SETUP || !available(i) || ui.simulation || ui.testing){
@@ -305,6 +325,12 @@ static int update(Request q){
     int flags=PAINT;
     int old=ui.device;
     ui.device=q.devices;
+    if(!ui.simulation && ui.page==PREFLIGHT && (q.event==CUBE_EVENT || q.event==USB)){
+        report=q.cube;
+        report.version[sizeof(report.version)-1]=0;
+        report.index[sizeof(report.index)-1]=0;
+        report.serial[sizeof(report.serial)-1]=0;
+    }
     for(int j=0;j<4;j++) if(children[j] && waitpid(children[j],NULL,WNOHANG)==children[j]) {
         children[j]=0;
         snprintf(message,sizeof(message),"%s closed",tools[j].name);
@@ -321,9 +347,9 @@ static int update(Request q){
     }else if(q.event==CLICK || q.event==ENTER){
         flags|=dispatch(q.event==CLICK?hit(q.x,q.y):ui.focus);
     }else if(q.event==HOME) dispatch(LIBRARY);
-    else if(q.event==BACK) dispatch(ui.page==REVIEW && family!=MULTI?FAMILY+family:ui.page==VARIANTS?TOOL+2:LIBRARY);
-    else if(q.event==USB && !ui.simulation && (ui.device & ~old & (STM|NORDIC|FTDI))){
-        if(ui.page==FAMILIES || ui.page==VARIANTS || ui.page==REVIEW)
+    else if(q.event==BACK) dispatch(ui.page==PREFLIGHT?RECHECK:ui.page==REVIEW && family!=MULTI?FAMILY+family:ui.page==VARIANTS?TOOL+2:LIBRARY);
+    else if(q.event==USB && !ui.simulation && (ui.device & ~old & USB_FAMILIES)){
+        if(ui.page==FAMILIES || ui.page==VARIANTS || ui.page==REVIEW || ui.page==PREFLIGHT)
             strcpy(message,"USB change  /  See Devices");
         else dispatch(DEVICES);
         flags|=ALERT;

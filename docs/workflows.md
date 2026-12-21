@@ -8,6 +8,7 @@ Inventory existing devices at start without generating a storm of notifications.
 | --- | --- |
 | No connected equipment | Offer the complete manual library. |
 | Shared STM32 identifier 0483:5740 | Ask the user to distinguish a Modbus Bridge from another enLink product. Never infer IAQ Plus. |
+| STM32 bootloader 0483:DF11 | Offer manual model selection. Keep an open review in place. Only an operator can request the USB list. |
 | Nordic 1915:521F or 1915:C00A | Suggest BlueEye dongle tools only. Never claim the sensor itself was identified. |
 | FTDI 0403:6001 or unknown adapter | Generic serial route. Require user selection. |
 | Independently confirmed product and revision | Offer a matching tool. Permit an opt-in open-only rule where tested. |

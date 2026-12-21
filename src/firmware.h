@@ -10,6 +10,49 @@ static bool photos[NPHOTOS];
 bool load_photo(int index,const unsigned char *data,int bytes);
 enum FileState { ABSENT, DAMAGED, MATCHED };
 static enum FileState file_state;
+static DfuReport report;
+
+static void preflight_view(void){
+    static char cli[90],identity[96];
+    bool demo=ui.simulation;
+    bool found=demo || (report.source>=CUBE_INSTALLED && report.source<=CUBE_CUSTOM);
+    bool busy=report.state==DFU_BUSY;
+    const char *location=demo?"Simulation only  /  No external program will run.":
+        report.source==CUBE_CUSTOM?"Using the directory set in POLYGON_CUBE_BIN.":
+        report.source==CUBE_INSTALLED?"Found in the local ST installation.":
+        report.source==CUBE_PORTABLE?"Found in the portable kit.":
+        report.source==CUBE_BAD_PATH?"Check the absolute bin path in POLYGON_CUBE_BIN.":
+        "Install the ST tool or set POLYGON_CUBE_BIN to its bin folder.";
+    snprintf(cli,sizeof(cli),"STM32CubeProgrammer%s%s",!found?"  /  CLI missing":
+             report.version[0]?"  /  v":"",report.version);
+    const char *title="USB scan", *detail="Scan lists DFU interfaces only. No device will be programmed.";
+    switch(report.state){
+        case DFU_BUSY: title="Scanning USB...";detail="Waiting for CubeProgrammer. The scan stops after 10 seconds.";break;
+        case DFU_NONE: title="No DFU devices listed";detail="Check boot mode, data cable, USB driver and permissions.";break;
+        case DFU_MULTIPLE: title="Multiple DFU devices";detail="Isolate the intended device and repeat the scan.";break;
+        case DFU_SINGLE:
+            title=demo?"Simulated DFU device":"One DFU device listed";
+            snprintf(identity,sizeof(identity),"%s  /  Serial  %s",report.index,report.serial);
+            detail=identity;
+            break;
+        case DFU_STALE: title="Scan expired";detail="Scan again after a USB change or after 30 seconds.";break;
+        case DFU_TIMEOUT: title="Scan timed out";detail="Close competing tools and retry.";break;
+        case DFU_ERROR: title="Scan failed";detail="Check the CLI installation, USB driver and permissions.";break;
+        case DFU_UNKNOWN: title="Unrecognized response";detail="The CLI did not return a complete, recognizable DFU list.";break;
+        default: if(!found) detail="Locate CubeProgrammer to enable USB scanning.";
+    }
+    CLAY_AUTO_ID({.layout={.sizing={GROW,FIX(29)},.childAlignment=MIDDLE}}){
+        label(variants[selection].label,19,true,brand);
+        spacer();
+        label(demo?"Simulation  /  No hardware access":"Read only  /  Programming disabled",17,true,orange);
+    }
+    row(cli,location,!busy && !demo?FIND_AGAIN:0,"Find again");
+    row("USB discovery",demo?"Example STM32 device":ui.device&DFU?"STM32 bootloader ID 0483:DF11 present. The model is unknown.":
+        ui.device&FAILED?"System USB inventory unavailable. The CLI can still scan.":
+        "No 0483:DF11 bootloader detected. Check the device and cable.",0,NULL);
+    row(title,detail,found && !busy?LIST_DFU:0,demo?"Try scan":"Scan USB");
+    row("Confirm identity","Compare the serial with the intended unit. USB identity alone cannot confirm sensor options.",0,NULL);
+}
 
 // CRC32 is a quick copy check. The importer pins the entire source ZIP by SHA-256.
 static enum FileState inspect_file(int i){
@@ -47,7 +90,7 @@ static bool firmware_action(int id){
             selection=NIMAGES-1;
         }else if(id>=MATCH && id<MATCH+NIMAGES && ui.page==VARIANTS && variants[id-MATCH].family==family){
             selection=id-MATCH;
-        }else if(id!=RECHECK || ui.page!=REVIEW) return false;
+        }else if(id!=RECHECK || (ui.page!=REVIEW && ui.page!=PREFLIGHT)) return false;
         file_state=inspect_file(selection);
         ui.page=REVIEW;
     }
@@ -127,7 +170,7 @@ static void review_view(void){
         row("Before programming","Confirm the board, memory layout, tool version, provisioning and recovery procedure.",0,NULL);
     }else{
         row("Before service","Confirm the exact sensor options and region. Securely preserve the device join settings.",0,NULL);
-        row("Service tools","The guide uses STM32CubeProgrammer over USB DFU and PuTTY at 115200 baud, 8N1.",0,NULL);
+        row("Service tools","STM32CubeProgrammer over USB DFU and PuTTY at 115200 baud, 8N1.",PREFLIGHT,"Check DFU");
         row("After service","Check join settings, ADR on and 15-minute reporting in ExactAire.",0,NULL);
     }
 }

@@ -26,7 +26,7 @@ static int desktop(bool smoke){
     bool stopped=false;
     while(transfer(output[0],&q,sizeof(q),false)){
         if(q.event==STOP){stopped=true;break;}
-        if(q.event<START || q.event>RESIZE || (q.devices&~15)) break;
+        if(q.event<START || q.event>CUBE_EVENT || (q.devices&~(USB_FAMILIES|FAILED))) break;
         if(q.event==START || q.event==RESIZE){
             if(q.view.pixels.w<1 || q.view.pixels.w>MAX_W || q.view.pixels.h<1 || q.view.pixels.h>MAX_H ||
                q.view.layout.w<840 || q.view.layout.w>32000 || q.view.layout.h<670 || q.view.layout.h>32000) break;
@@ -70,6 +70,7 @@ static int check_layout(void){
 }
 static int tests(void){
     CHECK(classify(0x0483,0x5740)==STM);
+    CHECK(classify(0x0483,0xdf11)==DFU && !classify(0x0484,0xdf11));
     CHECK(classify(0x1915,0x521f)==NORDIC && classify(0x1915,0xc00a)==NORDIC);
     CHECK(classify(0x0403,0x6001)==FTDI && classify(0x1915,1)==0);
     CHECK(!available(2)&&!available(3));
@@ -87,6 +88,26 @@ static int tests(void){
     CHECK(ui.page==DETAILS && ui.selected==1 && !children[1]);
     dispatch(SIMULATE);CHECK(!ui.simulation);
     CHECK(dispatch(MINIMIZE)==HIDE);
+    CHECK(update((Request){.event=USB,.devices=DFU})&ALERT);
+    CHECK(ui.page==DEVICES && !dispatch(LIST_DFU));
+    dispatch(SIMULATE);
+    dispatch(TOOL+2);dispatch(FAMILY);dispatch(MATCH);
+    CHECK(!dispatch(PREFLIGHT) && ui.page==PREFLIGHT);
+    CHECK(!dispatch(LIST_DFU) && report.state==DFU_SINGLE);
+    dispatch(SIMULATE);
+    dispatch(TOOL+2);dispatch(FAMILY);dispatch(MATCH);
+    // Exercise the real core/host protocol without sending these flags to a host.
+    ui.testing=false;
+    CHECK(dispatch(PREFLIGHT)==FIND_CUBE);
+    CHECK(!dispatch(LIST_DFU));
+    update((Request){.event=CUBE_EVENT,.cube={.source=CUBE_INSTALLED}});
+    CHECK(dispatch(LIST_DFU)==SCAN_USB && !dispatch(LIST_DFU));
+    update((Request){.event=USB,.devices=DFU,.cube={.source=CUBE_INSTALLED,.state=DFU_STALE}});
+    CHECK(ui.page==PREFLIGHT && report.state==DFU_STALE);
+    update((Request){.event=BACK});
+    CHECK(ui.page==REVIEW && selection==0);
+    ui.testing=true;
+    update((Request){.event=USB});
     dispatch(TOOL+2);
     CHECK(ui.page==FAMILIES);
     for(int i=0;i<NIMAGES-1;i++){
@@ -103,6 +124,7 @@ static int tests(void){
         dispatch(TOOL+2);
     }
     dispatch(TOOL+3);
+    CHECK(!dispatch(PREFLIGHT) && ui.page==REVIEW);
     CHECK(ui.page==REVIEW && variants[selection].family==MULTI && !children[2] && !children[3]);
     if(!access("firmware/review.json",R_OK)){
         CHECK(file_state==MATCHED);
@@ -117,7 +139,7 @@ static int tests(void){
         CHECK(frame_bytes(view.pixels)<=sizeof(frame));
         CHECK(abs(view.layout.w*s.h-view.layout.h*s.w)<=s.w+s.h);
         ui.tray=true;
-        ui.device=STM|NORDIC|FTDI;
+        ui.device=USB_FAMILIES;
         for(int page=LIBRARY;page<=SETUP;page++){
             ui.page=page;
             CHECK(!check_layout());
@@ -127,6 +149,10 @@ static int tests(void){
         dispatch(MATCH+6); CHECK(!check_layout());
         dispatch(FAMILY+1); CHECK(!check_layout());
         dispatch(MATCH+3); CHECK(!check_layout());
+        dispatch(PREFLIGHT); CHECK(!check_layout());
+        report=(DfuReport){.source=CUBE_CUSTOM,.state=DFU_SINGLE,.index="USB1",.serial="012345678901234567890123"};
+        CHECK(!check_layout());
+        update((Request){.event=BACK});
         update((Request){.event=BACK});
         CHECK(ui.page==VARIANTS && family==1);
         dispatch(TOOL+3); CHECK(!check_layout());
@@ -179,9 +205,14 @@ int main(int argc,char **argv){
         if(argc>2 && !strcmp(argv[2],"models")) {dispatch(TOOL+2);dispatch(FAMILY+2);}
         if(argc>2 && !strcmp(argv[2],"review")) {dispatch(TOOL+2);dispatch(FAMILY+1);dispatch(MATCH+3);}
         if(argc>2 && !strcmp(argv[2],"multisensor")) dispatch(TOOL+3);
+        if(argc>2 && (!strcmp(argv[2],"dfu") || !strcmp(argv[2],"dfu-demo"))){
+            ui.simulation=!strcmp(argv[2],"dfu-demo");
+            dispatch(TOOL+2);dispatch(FAMILY+1);dispatch(MATCH+3);dispatch(PREFLIGHT);
+            if(ui.simulation) dispatch(LIST_DFU);
+        }
         draw();
         return !snapshot("preview.png");
     }
-    fprintf(stderr,"Options: --test, --smoke, --snapshot [library|devices|package|synetica|models|review|multisensor] [WxH]\n");
+    fprintf(stderr,"Options: --test, --smoke, --snapshot [library|devices|package|synetica|models|review|multisensor|dfu|dfu-demo] [WxH]\n");
     return 2;
 }

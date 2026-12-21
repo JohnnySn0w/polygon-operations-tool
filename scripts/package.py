@@ -12,7 +12,7 @@ root = Path(os.environ.get("POLYGON_DIST","dist"))
 if args.review_source:
     from firmware import review
     review(args.review_source, root, verify=True)
-    archive = Path("Polygon-Operations-Review.zip")
+    archive = Path("Polygon-Operations-DFU.zip")
 elif (root/"firmware").exists():
     raise SystemExit("Use --review-source with the original archive to verify the review kit.")
 else:

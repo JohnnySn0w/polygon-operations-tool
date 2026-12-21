@@ -52,6 +52,9 @@ static int inventory(void) {
 }
 #endif
 
+#include "cube.h"
+static CubeScan cube;
+static bool cube_changed;
 static SDL_Window *window;
 static SDL_Renderer *renderer;
 static SDL_Texture *texture;
@@ -107,7 +110,7 @@ static bool present(void){
     return SDL_RenderPresent(renderer);
 }
 static bool send_event(int event,int x,int y){
-    Request q={event,x,y,devices,tray!=NULL,view};
+    Request q={event,x,y,devices,tray!=NULL,view,cube.report};
     Reply r;
     if(fwrite(&q,sizeof(q),1,stdout)!=1 || fflush(stdout)) return false;
     if(event==STOP) return true;
@@ -121,6 +124,11 @@ static bool send_event(int event,int x,int y){
     if(r.flags & ALERT){
         show();
         SDL_FlashWindow(window,SDL_FLASH_BRIEFLY);
+    }
+    if(!smoke && (r.flags & (SCAN_USB|FIND_CUBE))){
+        if(r.flags & SCAN_USB) cube_start(&cube);
+        else if(!cube.process) cube_find(&cube);
+        cube_changed=true;
     }
     return true;
 }
@@ -213,7 +221,7 @@ int main(int argc,char **argv){
     Uint64 next=SDL_GetTicks()+2000;
     while(running){
         SDL_Event e;
-        if(SDL_WaitEventTimeout(&e,250)){
+        if(SDL_WaitEventTimeout(&e,cube.process?30:250)){
             if(e.type==SDL_EVENT_QUIT || e.type==SDL_EVENT_WINDOW_CLOSE_REQUESTED) break;
             if(e.type==SDL_EVENT_WINDOW_RESIZED || e.type==SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||
                e.type==SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED || e.type==SDL_EVENT_WINDOW_RESTORED){
@@ -239,10 +247,19 @@ int main(int argc,char **argv){
         if(restore){ restore=false; show(); if(!send_event(HOME,0,0)) goto error; }
         if(SDL_GetTicks()>=next){
             int mask=inventory();
-            if(mask!=devices){ devices=mask; if(!send_event(USB,0,0)) goto error; }
+            if(mask!=devices){
+                if(cube.report.state!=DFU_IDLE) cube_finish(&cube,DFU_STALE);
+                devices=mask;
+                if(!send_event(USB,0,0)) goto error;
+            }
             next=SDL_GetTicks()+2000;
         }
+        if(cube_poll(&cube) || cube_changed){
+            cube_changed=false;
+            if(!send_event(CUBE_EVENT,0,0)) goto error;
+        }
     }
+    if(cube.process) cube_finish(&cube,DFU_STALE);
     send_event(STOP,0,0);
     if(tray) SDL_DestroyTray(tray);
     if(hand) SDL_DestroyCursor(hand);
@@ -253,6 +270,7 @@ int main(int argc,char **argv){
     return 0;
 error:
     fprintf(stderr,"Polygon desktop error: %s\n",SDL_GetError());
+    if(cube.process) cube_finish(&cube,DFU_STALE);
     SDL_Quit();
     return 1;
 }

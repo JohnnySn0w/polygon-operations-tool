@@ -16,7 +16,8 @@ Polygon.com   Cosmopolitan APE
   ├── one native host chosen at startup
   │     ├── Windows x64  SDL3, Plug and Play
   │     └── Linux x64    SDL3, USB sysfs
-  │     events and device summaries return over private pipes
+  │     ├── optional list-only CubeProgrammer child
+  │     └── events and device summaries return over private pipes
   └── approved child programs, each in its own working directory
         ├── BlueEye Toolbox and its firmware/tools
         ├── Polygon Device Configurator
@@ -24,6 +25,12 @@ Polygon.com   Cosmopolitan APE
 ```
 
 The parent owns navigation, rendering, dispatch and the lifetime of its desktop helper. The host owns the SDL event loop, window, tray and OS-specific discovery. It passes structured events, never command lines. Frames are sent on change. Bound and validate message lengths and handle either side exiting without waiting indefinitely. A launched utility has an independent lifetime so closing the launcher cannot terminate an update.
+
+### USB DFU preflight
+
+The core can ask the native host to locate the CLI or list USB DFU interfaces. Paths and command strings never travel over the pipe. The host uses SDL process streams to drain a bounded response while continuing to service the window. A scan expires after ten seconds and a completed result after thirty. USB inventory changes invalidate a pending scan. Only the parsed status, source type, count, version, index and temporary serial are returned. No transcript or serial is saved by the launcher.
+
+The Windows child starts in the CLI directory. The packaged Linux SDL does not support setting the child working directory. Linux uses the absolute executable path and inherits the kit directory. Validate shared library resolution against a real installation before rollout. Replace the core and both native hosts together when upgrading from the previous wire protocol.
 
 ### Display and input
 

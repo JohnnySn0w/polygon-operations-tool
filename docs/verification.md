@@ -1,5 +1,14 @@
 # Proof of concept verification
 
+## USB DFU build
+
+The dist-dfu launcher SHA-256 was `a1dd2685c4730a904ff8f17d664d5d52c61d56da553456b16e8eb3dfdd074e97`. Polygon-Operations-DFU.zip measured 150,342,628 bytes with SHA-256 `5619ff7b671763b5a8dc060f79ac431b2c971055a27fcfe7505fbafa33dfe23e`.
+
+* Windows and Ubuntu under WSL passed the library and DFU layout checks, simulated review flow, discovery and scan guards, native smoke tests and firmware comparison after extraction into a folder with spaces.
+* Run `./scripts/test-cube.ps1 -Kit dist-dfu` from PowerShell to compile the stand-in outside the kit. It accepts only the USB listing arguments when invoked by the adapter. Both platforms passed argument, process, parser, timeout, expiry, overflow and nonzero exit tests. The parser fixtures cover no devices, one serial, multiple devices, mismatched counts, malformed results and unrelated serials.
+* After building the stand-in, run `python tests/desktop_scan.py dist-dfu` in Windows and `python3 tests/desktop_scan.py dist-dfu` in Ubuntu. Each test uses a dummy display and the actual native host. Both returned the expected simulated serial over the launcher pipes.
+* No installed CubeProgrammer CLI or physical DFU unit was available. Repeat the scan with a known installation, record the CLI version and compare the result with the vendor UI before enabling further operations. WSL had no USB inventory or tray. Physical Ubuntu USB access remains untested.
+
 ## Private firmware review build
 
 The dist-prod launcher SHA-256 was `4d56055424a32dd5299355ae72050465bacb94560ea102146f753d280894d6da`. Polygon-Operations-Review.zip measured 150,324,844 bytes with SHA-256 `a1bc2b04b365ca8404eb5affddd09dc77d1237c3e277a95ccc5dd7109ed1218e`. These identifiers describe the tested build only.
