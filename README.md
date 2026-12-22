@@ -2,6 +2,10 @@
 
 Portable desktop launcher for a field technician's Windows and Ubuntu USB kit. Open the Tool library without a network connection, see which utilities are present, and choose the right one when hardware appears.
 
+[![The tool library with BlueEye, Modbus, Synetica and Multisensor](docs/screenshots/library.png)](docs/screenshots/README.md)
+
+[Browse all eight screenshots](docs/screenshots/README.md)
+
 **Experimental.** The terminal starts with a virtual device. Commands sent after manually connecting to a live port can change device settings. The external utilities have their own controls. Use a trusted copy of the whole folder.
 
 | Read first | Purpose |
@@ -16,10 +20,10 @@ Portable desktop launcher for a field technician's Windows and Ubuntu USB kit. O
 
 Target platforms for the proof are Windows x64 and Ubuntu x86-64. A shared executable does not make a Windows vendor application run on Linux.
 
-The private lab build is in `dist-lab/`. Start `Polygon.com` on Windows or `sh polygon.sh` on Ubuntu. Open **Package → Verify files** after copying the kit. Press F11 for fullscreen. The Modbus card offers normal and offline modes on both platforms. BlueEye is available on Windows only. The Synetica and Multisensor cards support offline identification and file review. They cannot program a device.
+Extract the portable kit and start `Polygon.com` on Windows or `sh polygon.sh` on Ubuntu. Open **Kit → Verify files** after copying the kit. Press F11 for fullscreen. The Modbus card offers normal and offline modes on both platforms. BlueEye is available on Windows only. The Synetica and Multisensor cards support offline identification and file review. They cannot program a device.
 
-Choose **Terminal** in the library and enter `help`, `status` or `version`. To practice a multisensor job, choose **Multisensor Firmware → Review → Rehearse → Use sample**. The wizard checks the US image and simulates transfer, verification failure and probe loss in memory.
+Choose **Terminal** in the top bar and enter `help`, `status` or `version`. To practice a multisensor job, choose **Multisensor Firmware → Review image → Rehearse → Use sample**. The wizard checks the US image and simulates transfer, verification failure and probe loss in memory.
 
-Choose **Synetica Firmware → Identify**, select the model and sensor, then open **Check DFU**. **Scan USB** lists USB interfaces through a local STM32CubeProgrammer installation. See the [setup instructions](docs/build.md#check-synetica-usb-dfu). For a hardware-free walkthrough, start with **Simulate USB** and choose **Synetica**.
+Choose **Synetica Firmware → Identify model**, select the model and sensor, then open **Check DFU**. **Scan USB** lists USB interfaces through a local STM32CubeProgrammer installation. See the [setup instructions](docs/build.md#check-synetica-usb-dfu). For a hardware-free walkthrough, choose **Devices → Simulate USB → Identify model**.
 
 **Serial setup** on the Synetica image screen shows the line settings. Windows includes PuTTY. Ubuntu can use a locally installed PuTTY. **Open PuTTY** opens configuration with no port or session arguments. Only connect after confirming the intended device.

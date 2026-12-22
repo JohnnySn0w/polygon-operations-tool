@@ -62,6 +62,7 @@ static int check_layout(void){
     CHECK(root.width==view.layout.w && root.height==view.layout.h);
     for(int j=0;j<ui.count;j++){
         int id=ui.controls[j];
+        for(int k=0;k<j;k++) CHECK(id!=ui.controls[k]);
         Clay_BoundingBox b=Clay_GetElementData(CLAY_IDI("action",id)).boundingBox;
         CHECK(b.width>0 && b.height>0 && b.x>=0 && b.y>=0 && b.x+b.width<=root.width && b.y+b.height<=root.height);
         CHECK(hit(b.x+4,b.y+4)==id && hit(b.x+b.width-4,b.y+b.height-4)==id);
@@ -72,8 +73,15 @@ static int check_layout(void){
     }
     return 0;
 }
+static int click_control(int id){
+    Clay_BoundingBox b=Clay_GetElementData(CLAY_IDI("action",id)).boundingBox;
+    int x=b.x+b.width/2,y=b.y+b.height/2;
+    CHECK(hit(x,y)==id);
+    update((Request){.event=CLICK,.x=x,.y=y,.tray=ui.tray,.devices=ui.device});
+    return 0;
+}
 static void typed(const char *text){
-    Request r={.event=TEXT_EVENT};
+    Request r={.event=TEXT_EVENT,.tray=ui.tray,.devices=ui.device};
     r.port.length=snprintf(r.port.data,sizeof(r.port.data),"%s",text);
     update(r);
 }
@@ -90,6 +98,8 @@ static int lab_tests(void){
     CHECK(console.used==2 && !strcmp(console.lines[1],"def"));
     for(int i=0;i<150;i++) terminal_print("next\n");
     CHECK(console.used==HISTORY);
+    dispatch(OLDER_OUTPUT); CHECK(console.offset==5);
+    dispatch(NEWER_OUTPUT); CHECK(!console.offset);
     ui.testing=false;
     ui.simulation=true;
     CHECK(!dispatch(LIST_PORTS) && console.demo);
@@ -123,7 +133,7 @@ static int lab_tests(void){
         for(int i=RUN_DEMO;i<=DROP_DEMO;i++){
             CHECK(!dispatch(i) && practice.step==RESULT && practice.outcome==i);
             CHECK(practice.result[0] && inspect_file(selection)==MATCHED);
-            dispatch(RETRY_DEMO);
+            dispatch(PREVIOUS_STEP);
         }
     }else {dispatch(RUN_DEMO);CHECK(practice.step==CHECK_PLAN);}
     dispatch(PREVIOUS_STEP);dispatch(KEEP_ID);
@@ -139,18 +149,26 @@ static int tests(void){
     CHECK(classify(0x0403,0x6001)==FTDI && classify(0x1915,1)==0);
     CHECK(!available(2)&&!available(3));
     CHECK(update((Request){.event=START,.tray=1})==PAINT);
-    CHECK(ui.page==LIBRARY && ui.count==11+available(1));
+    CHECK(ui.page==LIBRARY && ui.count==8+IsWindows()+available(1));
     CHECK(check_layout()==0);
     CHECK(update((Request){.event=USB,.devices=STM})&ALERT);
     CHECK(ui.page==DEVICES && !children[0] && !children[1]);
     CHECK(!(update((Request){.event=USB,.devices=STM})&ALERT));
     update((Request){.event=USB});
     CHECK(!mask());
-    update((Request){.event=CLICK,.x=900,.y=109});
+    CHECK(!click_control(SIMULATE));
     CHECK(ui.simulation && ui.page==DEVICES);
-    update((Request){.event=CLICK,.x=889,.y=240});
+    CHECK(!check_layout() && !click_control(TOOL+1));
     CHECK(ui.page==DETAILS && ui.selected==1 && !children[1]);
-    dispatch(SIMULATE);CHECK(!ui.simulation);
+    CHECK(!check_layout() && !click_control(GO_BACK) && ui.page==DEVICES);
+    CHECK(!click_control(TOOL+2) && !click_control(FAMILY));
+    CHECK(!click_control(GO_BACK) && ui.page==FAMILIES);
+    update((Request){.event=BACK}); CHECK(ui.page==DEVICES);
+    CHECK(!click_control(SIMULATE) && !ui.simulation);
+    CHECK(!click_control(SETUP) && !click_control(TOOL+1) && ui.page==DETAILS);
+    CHECK(!click_control(GO_BACK) && ui.page==SETUP);
+    CHECK(!click_control(CONSOLE) && console.demo);
+    CHECK(!click_control(LIBRARY) && !console.demo);
     CHECK(dispatch(MINIMIZE)==HIDE);
     CHECK(update((Request){.event=USB,.devices=DFU})&ALERT);
     CHECK(ui.page==DEVICES && !dispatch(LIST_DFU));
@@ -207,7 +225,7 @@ static int tests(void){
     }
     CHECK(!lab_tests());
     const Size sizes[]={{1366,768},{1920,1080},{1920,1200},{3840,2160},{3440,1440},
-                        {1280,720},{1024,768},{900,1000},{1080,1920},{640,420}};
+                        {1280,720},{1024,768},{900,1000},{844,1100},{1080,1920},{640,420}};
     for(size_t k=0;k<sizeof(sizes)/sizeof(*sizes);k++){
         Size s=sizes[k],start=initial_size(s.w,s.h);
         CHECK(start.w<s.w && start.h<s.h);
@@ -296,11 +314,11 @@ int main(int argc,char **argv){
         if(argc>2 && !strcmp(argv[2],"package")) dispatch(SETUP);
         if(argc>2 && !strcmp(argv[2],"synetica")) dispatch(TOOL+2);
         if(argc>2 && !strcmp(argv[2],"models")) {dispatch(TOOL+2);dispatch(FAMILY+2);}
-        if(argc>2 && !strcmp(argv[2],"review")) {dispatch(TOOL+2);dispatch(FAMILY+1);dispatch(MATCH+3);}
+        if(argc>2 && !strcmp(argv[2],"review")) {dispatch(TOOL+2);dispatch(FAMILY+2);dispatch(MATCH+6);}
         if(argc>2 && !strcmp(argv[2],"serial")) {dispatch(TOOL+2);dispatch(FAMILY+1);dispatch(MATCH+3);dispatch(SERIAL_SETUP);}
         if(argc>2 && !strcmp(argv[2],"multisensor")) dispatch(TOOL+3);
         if(argc>2 && !strcmp(argv[2],"terminal")){
-            dispatch(TOOL+2);dispatch(FAMILY+1);dispatch(MATCH+3);dispatch(SERIAL_SETUP);dispatch(CONSOLE);
+            dispatch(CONSOLE);
             typed("status");dispatch(SEND_LINE);typed("version");dispatch(SEND_LINE);
         }
         if(argc>2 && (!strcmp(argv[2],"barcode") || !strcmp(argv[2],"job") || !strcmp(argv[2],"result"))){

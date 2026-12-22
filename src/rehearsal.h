@@ -39,7 +39,10 @@ static void practice_action(int id){
         reset_practice();ui.page=REHEARSE;
     }else if(ui.page==REHEARSE){
         if(id==PREVIOUS_STEP){
-            if(practice.step==RESULT) practice.step=CHECK_PLAN;
+            if(practice.step==RESULT){
+                practice.step=CHECK_PLAN;
+                file_state=inspect_file(selection);
+            }
             else if(practice.step>SCAN_LABEL) practice.step--;
             else ui.page=REVIEW;
         }else if(practice.step==SCAN_LABEL){
@@ -61,9 +64,6 @@ static void practice_action(int id){
             practice.step=CHECK_PLAN;
         }else if(practice.step==CHECK_PLAN && (id==RUN_DEMO || id==FAIL_DEMO || id==DROP_DEMO)){
             rehearse_copy(id);
-        }else if(practice.step==RESULT && id==RETRY_DEMO){
-            practice.step=CHECK_PLAN;
-            file_state=inspect_file(selection);
         }
     }
 }
@@ -73,8 +73,8 @@ static void practice_view(void){
         for(int i=0;i<4;i++){
             bool here=practice.step==i;
             CLAY_AUTO_ID({.layout={.sizing={GROW,GROW},.childAlignment=CENTER},
-                          .backgroundColor=here?brand:paper,.cornerRadius=CLAY_CORNER_RADIUS(9)}){
-                label(steps[i],17,true,here?paper:sub);
+                          .backgroundColor=here?tint:canvas,.cornerRadius=CLAY_CORNER_RADIUS(9)}){
+                label(steps[i],17,here,here?brand:sub);
             }
         }
     }
@@ -85,27 +85,29 @@ static void practice_view(void){
                           .backgroundColor=paper,.cornerRadius=CLAY_CORNER_RADIUS(12)}){
                 label(practice.code[0]?practice.code:"Waiting for keyboard or scanner...",23,true,practice.code[0]?ink:sub);
                 spacer();
-                button(CLEAR_CODE,"Clear",94,SECONDARY);
+                if(practice.code[0] || practice.overflow) button(CLEAR_CODE,"Clear",94,SECONDARY);
                 button(VALIDATE_CODE,"Continue",130,PRIMARY);
             }
         }
         if(practice.overflow) label("Input too long or unsupported. Clear the field and scan again.",17,true,orange);
         else if(practice.invalid) label("Enter exactly 6 or 16 characters using 0-9 and A-F.",17,true,orange);
-        else label("Press Enter to check the label. Scanner input stops at this step.",17,false,sub);
     }else{
-        row("Practice label suffix",practice.suffix,0,NULL);
+        CLAY_AUTO_ID({.layout={.childGap=12,.childAlignment=MIDDLE}}){
+            label("Label suffix",17,false,sub);
+            label(practice.suffix,20,true,ink);
+        }
         if(practice.step==CHOOSE_JOB){
             row("Upgrade an existing unit","Keep its current identity. Simulate the firmware check only.",KEEP_ID,"Upgrade");
             row("Commission a new unit","Rehearse an identity check with a placeholder. No keys are generated.",NEW_ID,"New unit");
         }else if(practice.step==CHECK_PLAN){
             row(file_state==MATCHED?"US 0.16.6  /  Image matched":"Image missing or changed  /  Restore the kit",kit_files[selection].path,0,NULL);
-            row(practice.provision?"New unit  /  Simulated identity":"Upgrade  /  Keep existing identity",
-                "Select a simulated outcome. No probe or programmer will start.",0,NULL);
+            row(practice.provision?"New unit":"Upgrade",practice.provision?
+                "Use a placeholder identity. No keys are generated.":"Keep the existing device identity.",0,NULL);
             CLAY_AUTO_ID({.layout={.childGap=12}}){
                 button(RUN_DEMO,file_state==MATCHED?"Run rehearsal":"Recheck",170,PRIMARY);
                 if(file_state==MATCHED){
-                    button(FAIL_DEMO,"Verify failure",160,SECONDARY);
-                    button(DROP_DEMO,"Probe lost",140,SECONDARY);
+                    button(FAIL_DEMO,"Simulate mismatch",180,PLAIN);
+                    button(DROP_DEMO,"Simulate probe loss",180,PLAIN);
                 }
             }
         }else{
@@ -114,7 +116,7 @@ static void practice_view(void){
                 practice.result,0,NULL);
             row(practice.provision?"New unit  /  Placeholder only":"Upgrade  /  No identity change",
                 ok?"No firmware, EEPROM, keys or device settings were written.":
-                "In service, check the fixture and recovery plan before retrying.",RETRY_DEMO,"Review again");
+                "In service, check the fixture and recovery plan before retrying.",0,NULL);
             button(REHEARSE,"Next label",140,PRIMARY);
         }
     }

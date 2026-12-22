@@ -245,11 +245,14 @@ int main(int argc,char **argv){
         int w,h;
         if(!SDL_GetWindowSize(window,&w,&h)) goto error;
         float x=(view.layout.w-100.f)*w/view.layout.w;
-        if(!pointer_event(CLICK,x,109.f*h/view.layout.h) || !pointer_event(CLICK,x,240.f*h/view.layout.h) ||
-           !send_event(BACK,0,0) || !pointer_event(CLICK,x,109.f*h/view.layout.h) ||
-           !send_event(TAB,1,0) || !send_event(HOME,0,0)) goto error;
+        // Tools, Devices, Terminal and Kit have a stable tab order even without a tray.
+        if(!send_event(TAB,1,0) || !send_event(TAB,1,0) || !send_event(ENTER,0,0) ||
+           !pointer_event(CLICK,x,109.f*h/view.layout.h) || !pointer_event(CLICK,x,240.f*h/view.layout.h) ||
+           !send_event(BACK,0,0) || !send_event(TAB,-1,0) || !send_event(ENTER,0,0) ||
+           !send_event(HOME,0,0)) goto error;
         // Drive the virtual terminal and practice barcode through the same pipe as SDL input.
-        if(!pointer_event(CLICK,(view.layout.w-225.f)*w/view.layout.w,109.f*h/view.layout.h) || !typing) goto error;
+        if(!send_event(TAB,1,0) || !send_event(TAB,1,0) || !send_event(TAB,1,0) ||
+           !send_event(ENTER,0,0) || !typing) goto error;
         port_message=(PortMessage){.length=6,.data="status"};
         if(!send_event(TEXT_EVENT,0,0) || !send_event(ENTER,0,0) || !send_event(BACK,0,0) || typing) goto error;
         if(!send_event(TAB,-1,0) || !send_event(ENTER,0,0) ||

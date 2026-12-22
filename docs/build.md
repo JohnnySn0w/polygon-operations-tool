@@ -6,17 +6,17 @@ Extract the entire ZIP into a trusted directory. On Windows x64 double-click **P
 
 The window starts centered on the display under the pointer, using about 80% of the work area width and 84% of its height. Maximize normally or use **F11** to enter and leave fullscreen. Cards move into one column on tall windows. The display manager can override initial placement.
 
-Select **Simulate USB** to show the shared STM32 ID. Select a model for its details. Open **Tools** or press Escape and choose **End simulation** to restore live discovery. Simulation disables real tool launches. **Package** shows expected relative paths. Tab and Shift+Tab change focus, Enter and Space activate a button. The title-bar close button exits. **To tray** appears only if SDL creates a tray menu. Use the menu to reopen or quit.
+Choose **Devices → Simulate USB** to see a shared STM32 ID. Simulation disables external tools and live ports. Choose **End simulation** in the status bar to resume live discovery. **Kit** lists the tools and firmware available on this platform. Tab and Shift+Tab change focus, Enter and Space activate a button. The title-bar close button exits. **To tray** appears only if SDL creates a tray menu. Use the menu to reopen or quit.
 
 The Windows kit includes BlueEye Toolbox and the Rust Modbus configurator. The Ubuntu build includes the native Modbus configurator. **Open** starts the utility normally. **Offline** opens Modbus without starting its serial service. Confirm the device inside the application before working with hardware. BlueEye still needs Windows.
 
-**Synetica Firmware → Identify** shows the enclosure families and model options. **Multisensor Firmware → Review** shows the US candidate. Both screens are read-only. The optional private kit includes reference photos, candidate images and FIRMWARE-REVIEW.md. **Check again** repeats the selected file's size and CRC check. Without that payload the screens show missing files. Escape returns one level within the Synetica guide.
+**Synetica Firmware → Identify model** shows the enclosure families and model options. **Multisensor Firmware → Review image** shows the US candidate. Both screens are read-only. The optional private kit includes reference photos, candidate images and FIRMWARE-REVIEW.md. **Check again** repeats the selected file's size and CRC check. Without that payload the screens show missing files. Escape returns one level within the Synetica guide.
 
 The Linux configurator requires a graphical desktop with OpenGL, X11 or Wayland libraries, and libudev. The launch script defaults XDG_DATA_HOME to ~/.local/share when unset. Linux opening of bundled reference documents is unsupported in the upstream tool. The portable folder does not install graphics drivers or change serial device permissions.
 
 ## Check a USB copy
 
-Open **Package → Verify files** after extracting or copying the kit. The check runs in the background, hashes every listed file for both platforms and shows the first problem and total number of issues. Restore a failed copy from the trusted original and check again. For all failing paths use one of these commands from the extracted folder.
+Open **Kit → Verify files** after extracting or copying the kit. The check runs in the background, hashes every listed file for both platforms and shows the first problem and total number of issues. Restore a failed copy from the trusted original and check again. For all failing paths use one of these commands from the extracted folder.
 
 * Windows PowerShell — `Start-Process -FilePath .\Polygon.com -ArgumentList '--verify' -Wait -PassThru -RedirectStandardOutput "$env:TEMP\kit-out.txt" -RedirectStandardError "$env:TEMP\kit-errors.txt"` returns a process whose ExitCode is zero on success. Check the two files in the temporary folder for the summary and any failures.
 * Ubuntu — `sh polygon.sh --verify`, or independently run `sha256sum -c SHA256SUMS`.
@@ -25,10 +25,10 @@ The verification command skips the window and artwork. It still needs the platfo
 
 ## Check Synetica USB DFU
 
-1. Choose **Synetica Firmware → Identify**. Check the enclosure, printed model and sensor. Open **Check DFU** on the image review screen. A detected STM32 bootloader can also lead you to this chooser through **Devices**.
+1. Choose **Synetica Firmware → Identify model**. Check the enclosure, printed model and sensor. Open **Check DFU** on the image review screen. A detected STM32 bootloader can also lead you to this chooser through **Devices**.
 2. Look for the CLI location and the independent USB inventory. **Find again** repeats the location check. If the CLI is missing, use a trusted [STM32CubeProgrammer installation](https://www.st.com/en/development-tools/stm32cubeprog.html). This build includes no ST installer or drivers.
 3. Choose **Scan USB**. The only command is `STM32_Programmer_CLI -l usb`, the USB list operation in [ST's interface guide](https://wiki.st.com/stm32mpu/wiki/STM32CubeProgrammer). Compare the displayed serial with the intended unit. If several devices appear, isolate the intended one and repeat. The result expires after 30 seconds or a detected USB inventory change. Rescan after swapping identical devices, which may share an inventory bit.
-4. For a dry run, choose **Simulate USB → Synetica**, select a model, then **Check DFU → Try scan**. This example uses a synthetic serial and runs no external tool. Rehearse **No device**, **Two devices**, **Expired** and **Scan error**, then choose **Try scan** to restore the single-device example. Return to **Tools → End simulation** before a live scan.
+4. For a dry run, choose **Devices → Simulate USB → Identify model**, select a model, then **Check DFU → Try scan**. This example uses a synthetic serial and runs no external tool. Rehearse **No device**, **Two devices**, **Expired** and **Scan error**, then choose **Try scan** to restore the single-device example. Select **End simulation** in the status bar before a live scan.
 
 The CLI must be named STM32_Programmer_CLI.exe on Windows or STM32_Programmer_CLI on Linux. The optional POLYGON_CUBE_BIN environment variable names an absolute directory containing the CLI. Set it before starting the launcher. An invalid override stops discovery. Otherwise the launcher checks the following locations in order. Use trusted folders with the complete vendor installation and its dependencies.
 
@@ -41,7 +41,7 @@ The CLI runs without a shell. The scan sends no firmware path, connect, read-mem
 
 ## Integrated terminal
 
-Choose **Terminal** in the library or in Synetica serial setup. Each session starts with a virtual device. Try `help`, `status` or `version` and press Enter. These commands are examples for the demo. Use the device-specific service procedure on real equipment.
+Choose **Terminal** in the top bar. From Synetica serial setup, Escape returns to the same setup screen. Each session starts with a virtual device. Try `help`, `status` or `version` and press Enter. These commands are examples for the demo. Use the device-specific service procedure on real equipment.
 
 Outside USB simulation, **List ports** enumerates Windows COM ports or Linux ttyACM and ttyUSB devices. Choose **Next port** to cycle through them. Close competing tools and verify the intended port before **Connect**. Opening a port can reset some boards. The terminal uses 115200 baud, eight data bits, no parity, one stop bit and no flow control. Use **CR** to cycle through CR, LF, CR + LF and Raw. Raw omits the line ending. Press Enter or **Send** to transmit. **Disconnect** or leave the page to close the connection.
 
@@ -49,9 +49,9 @@ Use up to 42 printable ASCII characters per send. **Clear** discards input and s
 
 ## Multisensor practice
 
-Open **Multisensor Firmware → Review → Rehearse**. Use the sample or type a practice label and press Enter. A keyboard-style scanner can send the same input. The rehearsal accepts six hexadecimal digits or a 16-digit DevEUI, using its final six digits for the job. This is a training assumption based on the older workflow.
+Open **Multisensor Firmware → Review image → Rehearse**. Use the sample or type a practice label and press Enter. A keyboard-style scanner can send the same input. The rehearsal accepts six hexadecimal digits or a 16-digit DevEUI, using its final six digits for the job. This is a training assumption based on the older workflow.
 
-Choose **Upgrade** to preserve an identity or **New unit** to review the provisioning path with a placeholder. Review checks the US ELF again before each run. **Run rehearsal** copies the ELF in memory and compares the bytes. **Verify failure** changes a byte of the temporary copy. **Probe lost** stops halfway through. No board, device memory or EEPROM is involved. The wizard creates no keys or real identities. Start another label or leave to clear the practice data.
+Choose **Upgrade** to preserve an identity or **New unit** to review the provisioning path with a placeholder. Review checks the US ELF again before each run. **Run rehearsal** copies the ELF in memory and compares the bytes. **Simulate mismatch** changes a byte of the temporary copy. **Simulate probe loss** stops halfway through. No board, device memory or EEPROM is involved. The wizard creates no keys or real identities. Start another label or leave to clear the practice data.
 
 ## Serial setup
 
@@ -111,4 +111,4 @@ The GUI build requests the Windows subsystem from Cosmopolitan through GetMessag
 * **--snapshot library 1366x768** writes preview.png beside the executable using the actual Clay renderer. The view can also be devices, package, synetica, models, review, serial, multisensor, dfu, dfu-demo, terminal, barcode, job or result. Snapshots use illustrative device and CLI states.
 * scripts/test.ps1 compares the launcher checksum across operating systems. Repeat against an extracted folder whose name contains spaces. For a physical acceptance test repeat with different USB drive letters, a clean Ubuntu desktop and an unplugged network.
 
-The proof polls for known USB families every two seconds. It groups matching hardware of a given family, so a second identical device will not trigger a second arrival. A new family raises the window and shows the Devices view. There are no background writes, per-device rules, native toast notifications or auto-open yet. The renderer fits the available aspect ratio, caps the software frame at 2560 by 1600 and supports ASCII text. Package status checks executable presence and selected BlueEye files. It does not validate drivers. Treat the kit as a local, unsigned engineering build. Validate redistribution of vendor binaries, firmware, fonts, product images, third-party notices and source offers before field distribution.
+The proof polls for known USB families every two seconds. It groups matching hardware of a given family, so a second identical device will not trigger a second arrival. A new family raises the window and shows the Devices view. There are no background writes, per-device rules, native toast notifications or auto-open yet. The renderer fits the available aspect ratio, caps the software frame at 2560 by 1600 and supports ASCII text. Kit status checks executables, selected BlueEye files and the presence of firmware images. It does not validate drivers. Treat the kit as a local, unsigned engineering build. Validate redistribution of vendor binaries, firmware, fonts, product images, third-party notices and source offers before field distribution.

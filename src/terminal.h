@@ -1,5 +1,5 @@
 // Included by launcher.c. All terminal text stays in a bounded, in-memory buffer.
-enum { CONSOLE=70, LIST_PORTS, NEXT_PORT, CONNECT_PORT, RETURN_DEMO, DISCONNECT_PORT,
+enum { LIST_PORTS=CONSOLE+1, NEXT_PORT, CONNECT_PORT, RETURN_DEMO, DISCONNECT_PORT,
        SEND_LINE, ENDING, CLEAR_OUTPUT, OLDER_OUTPUT, NEWER_OUTPUT };
 enum { HISTORY=128, COLUMNS=54 };
 static PortMessage outgoing;
@@ -40,8 +40,7 @@ static void terminal_print(const char *s){terminal_append(s,strlen(s));}
 static void console_demo(void){
     memset(&console,0,sizeof(console));
     console.demo=true;
-    terminal_print("Polygon virtual serial device\r\n"
-                   "Try help, status or version. No hardware is open.\r\n");
+    terminal_print("Demo commands: help, status, version\r\n");
 }
 static bool can_type(void){return console.demo || console.port_state==PORT_LIVE;}
 static int port_action(int kind){
@@ -75,9 +74,10 @@ static void port_response(PortMessage p){
         terminal_print("\r\nConnection lost. Check the unit before retrying.");
     }
 }
+static int visible_lines(void){return smaller(28,(view.layout.h-434)/22);}
 static int console_action(int id){
-    if(id==CONSOLE && (ui.page==SERIAL_SETUP || ui.page==LIBRARY)){
-        terminal_origin=ui.page;
+    if(id==CONSOLE && ui.page!=CONSOLE){
+        terminal_origin=ui.page==SERIAL_SETUP?SERIAL_SETUP:LIBRARY;
         console_demo(); ui.page=CONSOLE;
     }else if(ui.page==CONSOLE && !console.pending){
         if(id==LIST_PORTS && !ui.simulation && !ui.testing && console.port_state!=PORT_LIVE){
@@ -100,7 +100,7 @@ static int console_action(int id){
             console.used=console.column=console.offset=0;
             console.last_cr=false;
         }
-        if(id==OLDER_OUTPUT && console.used>0) console.offset=smaller(console.used-1,console.offset+5);
+        if(id==OLDER_OUTPUT) console.offset=larger(0,smaller(console.used-visible_lines(),console.offset+5));
         if(id==NEWER_OUTPUT) console.offset=larger(0,console.offset-5);
         if(id==SEND_LINE && can_type()){
             if(console.rejected) return 0;
@@ -121,7 +121,7 @@ static int console_action(int id){
 }
 static void console_view(void){
     bool live=console.port_state==PORT_LIVE;
-    const char *state=console.demo?"Virtual device":console.pending?"Checking port...":
+    const char *state=console.demo?"Demo  /  No port open":console.pending?"Checking port...":
         live?"Connected":console.port_state==PORT_LOST?"Link lost":console.port_state==PORT_CLOSED?"Disconnected":
         console.port_state==PORT_READY?"Selected port":console.port_state==PORT_ERROR?"Cannot open port":"No serial ports";
     CLAY_AUTO_ID({.layout={.sizing={GROW,FIX(38)},.childAlignment=MIDDLE,.childGap=10}}){
@@ -136,7 +136,7 @@ static void console_view(void){
             if(console.port_state==PORT_READY) button(CONNECT_PORT,"Connect",110,PRIMARY);
         }
     }
-    int visible=(int)smaller(28,(view.layout.h-434)/22);
+    int visible=visible_lines();
     int end=console.used-console.offset;
     CLAY_AUTO_ID({.layout={.sizing={GROW,GROW},.padding=CLAY_PADDING_ALL(18),DOWN},
                   .backgroundColor=ink,.cornerRadius=CLAY_CORNER_RADIUS(12)}){
@@ -148,9 +148,9 @@ static void console_view(void){
         label("115200  /  8N1",16,true,sub);
         spacer();
         if(console.offset) label("Earlier output",15,true,orange);
-        button(OLDER_OUTPUT,"Older",88,SECONDARY);
-        button(NEWER_OUTPUT,"Newer",88,SECONDARY);
-        button(CLEAR_OUTPUT,"Clear",88,SECONDARY);
+        if(end>visible) button(OLDER_OUTPUT,"Older",88,SECONDARY);
+        if(console.offset) button(NEWER_OUTPUT,"Newer",88,SECONDARY);
+        if(console.used || console.input[0] || console.rejected) button(CLEAR_OUTPUT,"Clear",88,SECONDARY);
     }
     if(can_type()){
         CLAY_AUTO_ID({.layout={.sizing={GROW,FIX(48)},.childAlignment=MIDDLE,.childGap=10}}){
@@ -162,7 +162,7 @@ static void console_view(void){
             button(SEND_LINE,"Send",96,PRIMARY);
         }
     }
-    label(console.rejected?"Input rejected. Clear and retype up to 42 printable ASCII characters.":
+    if(!console.demo || console.rejected) label(console.rejected?"Input rejected. Clear and retype up to 42 printable ASCII characters.":
           live?"Live port. Commands may change the unit. Avoid entering keys. Leaving closes the port.":
-          console.demo?"Demo only. Commands stay in this window.":"Check the device label and port. Connecting may reset some boards.",16,true,live||console.rejected?orange:sub);
+          "Check the device label and port. Connecting may reset some boards.",16,true,live||console.rejected?orange:sub);
 }

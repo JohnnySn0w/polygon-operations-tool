@@ -4,7 +4,7 @@
 
 ## Identify a Synetica unit
 
-Open **Synetica Firmware → Identify**. Match the enclosure, read the printed model, then compare the module with the GSS and Sunrise photos. The square Zone and round IAQ have confusing local names. Do not infer the model from a shared STM32 USB identifier. Stop if the label, fitted sensors or radio variant disagree with the table.
+Open **Synetica Firmware → Identify model**. Match the enclosure, read the printed model, then compare the module with the GSS and Sunrise photos. The square Zone and round IAQ have confusing local names. Do not infer the model from a shared STM32 USB identifier. Stop if the label, fitted sensors or radio variant disagree with the table.
 
 All seven candidates are Intel HEX, version 7.17, marked 915H. The chart in Synetica/FIRMWARE VER.jpg and the corresponding folder names give the following mapping.
 
@@ -31,7 +31,7 @@ The Synetica folder includes the vendor’s *enLink Firmware Update Procedure V1
 
 ## Review the US multisensor
 
-**Multisensor Firmware → Review** checks lorasensor-0.16.6-Release-LD_USA.elf. The standalone image and 0.16.6/US/lorasensor.elf in FW_MS_0.16.6_US.zip match byte for byte. The kit stores one copy. The 2026 Forward folder contains no corresponding commissioning procedure.
+**Multisensor Firmware → Review image** checks lorasensor-0.16.6-Release-LD_USA.elf. The standalone image and 0.16.6/US/lorasensor.elf in FW_MS_0.16.6_US.zip match byte for byte. The kit stores one copy. The 2026 Forward folder contains no corresponding commissioning procedure.
 
 The Austin and St. Louis instructions reference 0.14.1. The archived 2024 setup references 0.15.1 and pins STM32CubeProgrammer 2.7.0. Its ST-LINK V2 and SWD fixture, PowerShell wrapper, Python loraprogtool.py and PyCRC belong to that older process. Barcode input participates in constructing device identity. The code also writes commissioning data to EEPROM. Changing only the firmware path risks changing a unit’s identity or join settings.
 

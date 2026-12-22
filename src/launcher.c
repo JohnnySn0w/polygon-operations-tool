@@ -26,12 +26,12 @@ typedef struct {
     int image;
 } Tool;
 static const Tool tools[]={
-    {"MIV ELECTRONICS","BlueEye Toolbox","Configure BLE sensors and update","firmware over USB or Bluetooth.",
+    {"MIV ELECTRONICS","BlueEye Toolbox","Configure BLE sensors or update","firmware over USB or Bluetooth.",
      "tools/windows/blueeye/BlueEye-Toolbox-WPF.exe",NULL,3},
-    {"POLYGON","Modbus Bridge","Read live values and configure","bridge point tables.",
+    {"POLYGON","Modbus Bridge","Read live values or edit the","bridge point table.",
      "tools/windows/modbus/Polygon Device Configurator.exe","tools/linux/modbus/modbus-configurator",1},
-    {"SYNETICA","Synetica Firmware","Identify the enLink model and","match its sensor module.",NULL,NULL,2},
-    {"POLYGON","Multisensor Firmware","Review the US image and","commissioning requirements.",NULL,NULL,4}
+    {"SYNETICA","Synetica Firmware","Match an enLink sensor to","its 915H firmware.",NULL,NULL,2},
+    {"POLYGON","Multisensor Firmware","Check the US image or rehearse","a barcode-based job.",NULL,NULL,4}
 };
 static const char *target(int i){return IsWindows()?tools[i].windows:tools[i].linux_path;}
 static bool available(int i){
@@ -48,11 +48,12 @@ static bool blueeye_files(void){
     for(int i=0;i<4;i++) if(access(files[i],R_OK)) return false;
     return true;
 }
-static const char *status(int i){
-    if(i>1) return "Read only";
-    if(!target(i)) return "Windows only";
-    if(i==0 && available(0) && !blueeye_files()) return "Incomplete";
-    return available(i)?"Bundled":"Not bundled";
+enum Availability { BUNDLED, INSTALLED, INCOMPLETE, MISSING, WINDOWS_ONLY };
+static const char *availability[]={"Bundled","Installed","Incomplete","Not bundled","Windows only"};
+static enum Availability tool_status(int i){
+    if(!target(i)) return WINDOWS_ONLY;
+    if(!available(i)) return MISSING;
+    return i==0 && !blueeye_files()?INCOMPLETE:BUNDLED;
 }
 static char message[180];
 static int children[4];
@@ -84,13 +85,14 @@ static int start_tool(const char *path,int *child,const char *option){
 
 enum { LIBRARY=1, DEVICES, SETUP, MINIMIZE, SIMULATE, REFRESH, DETAILS, OFFLINE,
        FAMILIES, VARIANTS, REVIEW, RECHECK, PREFLIGHT, LIST_DFU, FIND_AGAIN,
-       SERIAL_SETUP, OPEN_TERMINAL, VERIFY_KIT,
-       TOOL=20, FAMILY=30, MATCH=40, DEMO_NONE=60, DEMO_MANY, DEMO_EXPIRE, DEMO_FAILED };
+       SERIAL_SETUP, OPEN_TERMINAL, VERIFY_KIT, GO_BACK,
+       TOOL=20, FAMILY=30, MATCH=40, DEMO_NONE=60, DEMO_MANY, DEMO_EXPIRE, DEMO_FAILED,
+       CONSOLE=70 };
 static struct {
-    int page,device,focus,selected;
+    int page,device,focus,selected,origin;
     bool simulation,tray,testing;
     int controls[24],count;
-} ui={.page=LIBRARY};
+} ui={.page=LIBRARY,.origin=LIBRARY};
 
 static const Clay_Color ink={18,43,71,255},sub={73,96,121,255},brand={0,104,164,255},
     paper={255,255,255,255},canvas={241,246,250,255},edge={212,224,234,255},
@@ -116,7 +118,9 @@ enum { PLAIN, PRIMARY, SECONDARY };
 static void button(int id,const char *s,int w,int style){
     ui.controls[ui.count++]=id;
     bool hot=ui.focus==id;
-    bool active=id==ui.page;
+    int section=ui.page==DETAILS?ui.origin:
+        ui.page==DEVICES || ui.page==SETUP || ui.page==CONSOLE?ui.page:LIBRARY;
+    bool active=id==section;
     Clay_Color fill=style==PRIMARY?brand:active||hot?tint:style==SECONDARY?canvas:paper;
     Clay_Color text=style==PRIMARY?paper:hot||active||style==SECONDARY?brand:sub;
     CLAY(CLAY_IDI("action",id),{.layout={.sizing={FIX(w),FIX(36)},.padding=CLAY_PADDING_ALL(2)},
@@ -134,19 +138,20 @@ static void card(int i){
     PANEL(GROW,GROW){
         CLAY_AUTO_ID({.layout={.sizing={GROW,GROW},.padding={22,15,16,16},.childAlignment=MIDDLE},
                       .backgroundColor=paper,.cornerRadius=CLAY_CORNER_RADIUS(12)}){
-            CLAY_AUTO_ID({.layout={.sizing={GROW,GROW},.childGap=2,DOWN}}){
+            CLAY_AUTO_ID({.layout={.sizing={GROW,CLAY_SIZING_GROW(0,190)},.childGap=2,DOWN}}){
                 label(t->vendor,13,true,brand);
-                label(t->name,23,true,ink);
+                label(t->name,view.layout.w>=1100?26:23,true,ink);
                 gap(1);
                 label(t->line1,17,false,sub);
                 label(t->line2,17,false,sub);
                 CLAY_AUTO_ID({.layout={.sizing={FIX(1),GROW}}}){}
                 CLAY_AUTO_ID({.layout={.childGap=14,.childAlignment=MIDDLE}}){
-                    bool ok=available(i);
-                    button(TOOL+i,i==2?"Identify":i==3?"Review":ok&&!ui.simulation?"Open":"Details",
-                           96,i>=2||(ok&&!ui.simulation)?PRIMARY:SECONDARY);
-                    if(i==1 && ok && !ui.simulation) button(OFFLINE,"Offline",84,SECONDARY);
-                    label(status(i),15,true,ok?green:sub);
+                    enum Availability state=i<2?tool_status(i):MISSING;
+                    bool ok=(state==BUNDLED || state==INCOMPLETE) && !ui.simulation;
+                    if(state!=WINDOWS_ONLY) button(TOOL+i,i==2?"Identify model":i==3?"Review image":ok?"Open":"Details",
+                           i>=2?144:96,i>=2||ok?PRIMARY:SECONDARY);
+                    if(i==1 && ok) button(OFFLINE,"Offline",96,SECONDARY);
+                    if(i<2 && state!=BUNDLED) label(availability[state],15,true,orange);
                 }
             }
             image(t->image,side,side);
@@ -156,7 +161,7 @@ static void card(int i){
 static int mask(void){return ui.simulation?STM:ui.device;}
 static const char *summary(void){
     int m=mask();
-    if(ui.simulation) return "Simulated STM32 device  /  0483:5740";
+    if(ui.simulation) return "Shared STM32 USB ID  /  0483:5740";
     if(m&FAILED) return "USB inventory unavailable";
     if(!m) return "No matching USB hardware";
     if(m==STM) return "Shared STM32 device  /  0483:5740";
@@ -180,31 +185,70 @@ static void row(const char *title,const char *copy,int id,const char *action){
 }
 #include "terminal.h"
 enum { REHEARSE=90, SAMPLE_CODE, CLEAR_CODE, VALIDATE_CODE, KEEP_ID, NEW_ID,
-       RUN_DEMO, FAIL_DEMO, DROP_DEMO, RETRY_DEMO, PREVIOUS_STEP };
+       RUN_DEMO, FAIL_DEMO, DROP_DEMO, PREVIOUS_STEP };
 #include "firmware.h"
 #include "rehearsal.h"
-static void kit_status(void){
+static enum Availability image_status(int tool){
+    int found=0,total=0;
+    for(int i=0;i<NIMAGES;i++){
+        if((variants[i].family==MULTI)!=(tool==3)) continue;
+        total++;
+        if(!access(kit_files[i].path,R_OK)) found++;
+    }
+    return found==total?BUNDLED:found?INCOMPLETE:MISSING;
+}
+static void kit_view(void){
+    const char *info[]={"BLE sensors and updates","Live and offline modes",
+        "enLink 7.17  /  915H","0.16.6  /  US","External serial terminal"};
+    PANEL(GROW,FIX(352)){
+        CLAY_AUTO_ID({.layout={.sizing={GROW,GROW},.padding={22,22,10,10},DOWN},
+                      .backgroundColor=paper,.cornerRadius=CLAY_CORNER_RADIUS(12)}){
+            for(int i=0;i<5;i++){
+                enum Availability state=i<2?tool_status(i):i<4?image_status(i):
+                    !terminal_present()?MISSING:terminal_path()[0]=='/'?INSTALLED:BUNDLED;
+                CLAY_AUTO_ID({.layout={.sizing={GROW,GROW},.childAlignment=MIDDLE,.childGap=14}}){
+                    CLAY_AUTO_ID({.layout={.sizing={FIX(228),GROW},.childAlignment=MIDDLE}}){
+                        label(i==4?"PuTTY":tools[i].name,19,true,ink);
+                    }
+                    label(info[i],16,false,sub);
+                    spacer();
+                    if(i<2 && state!=WINDOWS_ONLY) button(TOOL+i,"Details",88,SECONDARY);
+                    CLAY_AUTO_ID({.layout={.sizing={FIX(118),GROW},.childAlignment=CENTER}}){
+                        label(availability[state],16,true,state==BUNDLED || state==INSTALLED?green:sub);
+                    }
+                }
+                if(i<4) CLAY_AUTO_ID({.layout={.sizing={GROW,FIX(1)}},.backgroundColor=edge}){}
+            }
+        }
+    }
     static char detail[150];
     Clay_Color color=sub;
-    const char *title="Check this USB copy";
-    const char *text="Compare packaged files with the SHA-256 list.";
+    const char *title, *text="";
     switch(kit.state){
-        case KIT_BUSY: title="Checking files...";text="You can continue using the launcher.";break;
+        case KIT_BUSY: title="Checking files...";break;
         case KIT_GOOD:
-            snprintf(detail,sizeof(detail),"%d files matched",kit.checked);
-            title=detail;text="All listed files passed the last check.";color=green;break;
+            snprintf(detail,sizeof(detail),"%d files matched SHA256SUMS",kit.checked);
+            title=detail;color=green;break;
         case KIT_CHANGED:case KIT_MISSING:
             snprintf(detail,sizeof(detail),"%d issues  /  First %s",kit.errors,kit.state==KIT_MISSING?"missing or unreadable":"changed");
             title=detail;text=kit.path;color=orange;break;
         case KIT_INVALID: title="Missing or invalid SHA256SUMS";text="Restore a complete copy of the kit.";color=orange;break;
         case KIT_UNAVAILABLE: title="Check unavailable";text="Restart the launcher and try again.";color=orange;break;
+        default: return;
     }
-    CLAY_AUTO_ID({.layout={.sizing={GROW,FIX(40)},.childAlignment=MIDDLE,.childGap=12}}){
-        label(title,16,true,color);
-        label(text,15,false,sub);
-        spacer();
-        if(kit.state!=KIT_BUSY) button(VERIFY_KIT,kit.state?"Check again":"Verify files",128,PRIMARY);
+    CLAY_AUTO_ID({.layout={.sizing={GROW,FIX(62)},.childGap=3,DOWN}}){
+        label(title,17,true,color);
+        if(*text) label(text,15,false,sub);
     }
+}
+static int parent_action(void){
+    if(ui.page==CONSOLE) return terminal_origin;
+    if(ui.page==REHEARSE) return PREVIOUS_STEP;
+    if(ui.page==PREFLIGHT || ui.page==SERIAL_SETUP) return RECHECK;
+    if(ui.page==REVIEW && family!=MULTI) return FAMILY+family;
+    if(ui.page==VARIANTS) return TOOL+2;
+    if(ui.page==DETAILS || ui.page==FAMILIES || ui.page==REVIEW) return ui.origin;
+    return LIBRARY;
 }
 static void content(void){
     CLAY_AUTO_ID({.layout={.sizing={GROW,FIX(40)},.childAlignment=MIDDLE}}){
@@ -216,33 +260,18 @@ static void content(void){
               ui.page==FAMILIES?"Identify your enLink":ui.page==VARIANTS?family_names[family]:
               variants[selection].label,30,true,ink);
         spacer();
-        if(ui.page==LIBRARY) button(CONSOLE,"Terminal",118,SECONDARY);
-        if(ui.page==LIBRARY||ui.page==DEVICES)
-            button(SIMULATE,ui.simulation?"End simulation":"Simulate USB",144,ui.simulation?PRIMARY:PLAIN);
-        else if(ui.page==CONSOLE) button(terminal_origin==LIBRARY?REFRESH:SERIAL_SETUP,
-            terminal_origin==LIBRARY?"Back to tools":"Serial setup",144,SECONDARY);
-        else if(ui.page==REHEARSE) button(PREVIOUS_STEP,practice.step?"Previous":"Back to image",150,SECONDARY);
-        else if(ui.page==PREFLIGHT || ui.page==SERIAL_SETUP) button(RECHECK,"Back to image",150,SECONDARY);
-        else {
-            if(ui.page==REVIEW && family!=MULTI) button(FAMILY+family,"Change model",138,SECONDARY);
-            else button(REFRESH,"Back to tools",138,PLAIN);
-            if(ui.page==VARIANTS || (ui.page==REVIEW && family!=MULTI)) button(TOOL+2,"All families",126,PLAIN);
-        }
+        if(ui.page==DEVICES && !ui.simulation) button(SIMULATE,"Simulate USB",144,PLAIN);
+        else if(ui.page==SETUP && kit.state!=KIT_BUSY)
+            button(VERIFY_KIT,kit.state?"Check again":"Verify files",128,PRIMARY);
+        else if(ui.page==CONSOLE && terminal_origin==SERIAL_SETUP)
+            button(SERIAL_SETUP,"Serial setup",144,PLAIN);
+        else if(ui.page>SETUP && ui.page!=CONSOLE)
+            button(GO_BACK,ui.page==REHEARSE && practice.step?"Previous step":
+                ui.page==VARIANTS?"All families":ui.page==REVIEW && family!=MULTI?"Change model":
+                parent_action()==RECHECK || ui.page==REHEARSE?"Back to image":
+                ui.origin==DEVICES?"Back to devices":ui.origin==SETUP?"Back to kit":"Back to tools",150,PLAIN);
     }
     if(ui.page==LIBRARY){
-        PANEL(GROW,FIX(68)){
-            CLAY_AUTO_ID({.layout={.sizing={GROW,GROW},.padding={20,16,0,0},.childAlignment=MIDDLE,.childGap=14},
-                        .backgroundColor=paper,.cornerRadius=CLAY_CORNER_RADIUS(12)}){
-                CLAY_AUTO_ID({.layout={.sizing={FIX(40),FIX(36)},.childAlignment=CENTER},.backgroundColor=tint,
-                              .cornerRadius=CLAY_CORNER_RADIUS(8)}){label("USB",14,true,brand);}
-                CLAY_AUTO_ID({.layout={DOWN}}){
-                    label(summary(),18,true,ink);
-                    label(mask()?"Confirm the model before selecting a tool.":"Connect hardware or choose a tool below.",15,false,sub);
-                }
-                spacer();
-                button(DETAILS,mask()?"Review devices":"View devices",144,SECONDARY);
-            }
-        }
         if(view.layout.w<view.layout.h*.86f){
             for(int i=0;i<4;i++) card(i);
         }else{
@@ -252,26 +281,21 @@ static void content(void){
         }
     }else if(ui.page==DEVICES){
         label(summary(),21,true,ui.simulation?orange:ink);
-        if(!mask()) row("USB discovery","Watching for STM32, Nordic dongle and FTDI identifiers. Serial ports stay closed.",0,NULL);
-        if(mask()==FAILED) row("Discovery failed","Verify USB permissions or select a tool manually.",0,NULL);
-        if(mask()&STM){
-            row("Modbus Bridge","If the label says Modbus Bridge, use the configurator.",TOOL+1,ui.simulation?"View details":"Modbus");
-        }
+        if(!mask()) row("USB discovery","Connect an STM32 device, Nordic dongle or FTDI adapter.",0,NULL);
+        if(mask()&FAILED) row("Discovery failed","Check USB permissions or open a tool manually.",0,NULL);
+        if(mask()&STM)
+            row("Modbus Bridge","Check the product label. Some enLink sensors share this USB ID.",TOOL+1,
+                ui.simulation || !available(1)?"View details":"Open Modbus");
         if(mask()&DFU)
-            row("STM32 USB DFU","Bootloader detected. For Synetica, choose the model before scanning.",TOOL+2,"Synetica");
+            row("STM32 bootloader","Confirm the enLink model before scanning for DFU devices.",TOOL+2,"Identify model");
         else if(mask()&STM)
-            row("Other enLink device","An IAQ Plus can use the same USB ID. Confirm the exact model before programming.",TOOL+2,"Synetica");
-        if(mask()&NORDIC) row("Nordic USB device","A compatible dongle may be present. Check the adapter before opening BlueEye.",TOOL,"BlueEye");
-        if(mask()&FTDI) row("FTDI USB adapter","This identifies an adapter. Select the downstream device in the configurator.",REFRESH,"All tools");
-        if(ui.simulation) label("Example only. End the simulation to return to live discovery.",16,true,orange);
-    }else if(ui.page==SETUP){
-        for(int i=0;i<4;i++){
-            const char *p=target(i);
-            row(tools[i].name,p?p:i==0?"The current WPF release requires Windows.":
-                i==2?"enLink 7.17  /  915H  /  Model and sensor guide":"US 0.16.6  /  Firmware review",TOOL+i,status(i));
-        }
-        kit_status();
-    }else if(ui.page==FAMILIES) family_view();
+            row("Synetica enLink","For an IAQ Plus, check the model and CO2 module.",TOOL+2,"Identify model");
+        if(mask()&NORDIC) row("Nordic USB device",target(0)?"Confirm the adapter is a BlueEye dongle.":
+            "BlueEye requires Windows.",target(0)?TOOL:0,
+            ui.simulation || !available(0)?"View details":"Open BlueEye");
+        if(mask()&FTDI) row("FTDI USB adapter","Check the device connected to the adapter before choosing a tool.",REFRESH,"All tools");
+    }else if(ui.page==SETUP) kit_view();
+    else if(ui.page==FAMILIES) family_view();
     else if(ui.page==VARIANTS) variant_view();
     else if(ui.page==REVIEW) review_view();
     else if(ui.page==PREFLIGHT) preflight_view();
@@ -280,13 +304,11 @@ static void content(void){
     else if(ui.page==REHEARSE) practice_view();
     else{
         int i=ui.selected;
-        row("Availability",status(i),0,NULL);
-        row("Package",target(i)?target(i):"BlueEye requires Windows BLE and WPF.",0,NULL);
-        const char *notes[]={"Keep the firmware and tools folders together. Bootloader work also requires J-Link and nrfjprog.",
-            "Select the device inside the configurator. Firmware updates are outside this integration."};
-        row("Before use",notes[i],0,NULL);
+        row(availability[tool_status(i)],target(i)?target(i):"BlueEye requires Windows.",0,NULL);
         if(i==1 && available(i) && !ui.simulation)
-            row("Offline mode","Explore the configurator without opening any hardware ports.",OFFLINE,"Open offline");
+            row("Offline mode","Edit point tables without opening a serial port.",OFFLINE,"Open offline");
+        if(i==0 && available(i))
+            row("Bootloader updates","Install J-Link and nrfjprog before updating a bootloader.",0,NULL);
         if(i==0 && available(i))
             row("Supporting files",blueeye_files()?"Firmware ZIP, both DFU utilities and QR template found.":"Missing firmware ZIP, DFU utility or QR template. Restore the complete package.",0,NULL);
     }
@@ -301,10 +323,11 @@ static void draw(void){
             label("Polygon",21,true,ink);
             label("Operations Tool",20,false,sub);
             spacer();
-            button(LIBRARY,"Tools",88,PLAIN);
-            button(DEVICES,"Devices",98,PLAIN);
-            button(SETUP,"Package",100,PLAIN);
-            if(ui.tray) button(MINIMIZE,"To tray",96,SECONDARY);
+            button(LIBRARY,"Tools",78,PLAIN);
+            button(DEVICES,"Devices",90,PLAIN);
+            button(CONSOLE,"Terminal",96,PLAIN);
+            button(SETUP,"Kit",62,PLAIN);
+            if(ui.tray) button(MINIMIZE,"To tray",88,SECONDARY);
         }
         CLAY_AUTO_ID({.layout={.sizing={GROW,GROW},.padding={28,28,21,23},.childGap=15,DOWN}}){
             content();
@@ -312,10 +335,11 @@ static void draw(void){
         CLAY_AUTO_ID({.layout={.sizing={GROW,FIX(46)},.padding={28,28,0,0},.childAlignment=MIDDLE,.childGap=10},.backgroundColor=paper}){
             Clay_Color color=ui.simulation||(mask()&FAILED)?orange:green;
             CLAY_AUTO_ID({.layout={.sizing={FIX(9),FIX(9)}},.backgroundColor=color,.cornerRadius=CLAY_CORNER_RADIUS(5)}){}
-            label(ui.simulation?"Simulation":mask()&FAILED?"Discovery unavailable":"Listening for USB",15,true,color);
+            label(ui.simulation?"USB simulation":mask()&FAILED?"Discovery unavailable":
+                  !mask()?"Listening for USB":ui.page==DEVICES?"USB connected":summary(),15,true,color);
+            if(ui.simulation) button(SIMULATE,"End simulation",138,SECONDARY);
             spacer();
-            label(message[0]?message:"Ask first",15,false,sub);
-            label(IsWindows()?"  /  Windows   /   Portable":"  /  Ubuntu   /   Portable",15,true,sub);
+            if(message[0]) label(message,15,false,sub);
         }
     }
     paint(Clay_EndLayout(0.016f),view);
@@ -331,12 +355,14 @@ static int hit(int x,int y){
 static int dispatch(int id){
     message[0]=0;
     ui.focus=0;
+    if(id==GO_BACK) id=parent_action();
     if(id==MINIMIZE) return HIDE;
+    if(id>=TOOL && id<TOOL+4 && ui.page!=VARIANTS)
+        ui.origin=ui.page==DEVICES || ui.page==SETUP?ui.page:LIBRARY;
     if(id==SIMULATE){
         ui.simulation=!ui.simulation;
-        ui.page=ui.simulation?DEVICES:LIBRARY;
+        ui.page=DEVICES;
     }else if(id==REFRESH) ui.page=LIBRARY;
-    else if(id==DETAILS) ui.page=DEVICES;
     else if(id>=LIBRARY && id<=SETUP) ui.page=id;
     else if(id==VERIFY_KIT && ui.page==SETUP && kit.state!=KIT_BUSY && !ui.testing){
         kit=(KitReport){.state=KIT_BUSY};
@@ -393,7 +419,7 @@ static int update(Request q){
     if(q.event==KIT_EVENT){
         kit=q.kit;
         kit.path[sizeof(kit.path)-1]=0;
-        if(ui.page!=SETUP) strcpy(message,kit.state==KIT_GOOD?"Kit check passed":"Check Package for file issues");
+        if(ui.page!=SETUP) strcpy(message,kit.state==KIT_GOOD?"Kit check passed":"See Kit for file issues");
     }
     if(terminal_pid && waitpid(terminal_pid,NULL,WNOHANG)==terminal_pid){
         terminal_pid=0;
@@ -448,8 +474,7 @@ static int update(Request q){
         tab_focus=false;
         flags|=dispatch(id);
     }else if(q.event==HOME) dispatch(LIBRARY);
-    else if(q.event==BACK) dispatch(ui.page==CONSOLE?terminal_origin:ui.page==REHEARSE?PREVIOUS_STEP:
-        ui.page==PREFLIGHT || ui.page==SERIAL_SETUP?RECHECK:ui.page==REVIEW && family!=MULTI?FAMILY+family:ui.page==VARIANTS?TOOL+2:LIBRARY);
+    else if(q.event==BACK) dispatch(parent_action());
     else if(q.event==USB && !ui.simulation && (ui.device & ~old & USB_FAMILIES)){
         if(ui.page==FAMILIES || ui.page==VARIANTS || ui.page==REVIEW || ui.page==PREFLIGHT || ui.page==SERIAL_SETUP ||
            ui.page==CONSOLE || ui.page==REHEARSE)

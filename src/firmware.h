@@ -68,7 +68,7 @@ static void serial_view(void){
         ui.simulation?"Simulation keeps all terminal sessions closed.":present?terminal_path():
         IsWindows()?"Restore tools/windows/putty/putty.exe from the bench kit.":"Install the Ubuntu putty package or use your preferred serial terminal.",
         present && !ui.simulation?OPEN_TERMINAL:0,"Open PuTTY");
-    row("Integrated terminal","Start in demo mode. Select a normal serial port only after leaving DFU.",CONSOLE,"Terminal");
+    row("Serial port","Exit DFU before selecting a port in Terminal or PuTTY.",0,NULL);
     row("Line settings","115200 baud   /   8 data bits   /   1 stop bit   /   No parity",0,NULL);
     row("Verify service","Check join settings, ADR and 15-minute reports in ExactAire. Keep terminal logging off.",0,NULL);
 }
@@ -124,26 +124,25 @@ static void photo(int i,int w,int h){
     }
 }
 static void family_view(void){
-    const char *aliases[]={"IAQ","IAQ+","OAQ"};
+    const char *actions[]={"Select Zone","Select IAQ","Select OAQ"};
     const char *models[]={"ENL-ZN-LVC or LVCM","ENL-IAQ-C","ENL-OAQ or OAQ-C"};
-    label("Match the enclosure, then check the printed model and fitted sensors.",19,false,sub);
+    label("Match the printed model code to the enclosure.",19,false,sub);
     CLAY_AUTO_ID({.layout={.sizing={GROW,GROW},.childGap=16}}){
         for(int i=0;i<MULTI;i++){
             PANEL(GROW,GROW){
                 CLAY_AUTO_ID({.layout={.sizing={GROW,GROW},.childAlignment=CENTER,.childGap=7,DOWN},
                               .backgroundColor=paper,.cornerRadius=CLAY_CORNER_RADIUS(12)}){
-                    label(aliases[i],16,true,brand);
                     label(family_names[i],24,true,ink);
                     int side=smaller(292,smaller((view.layout.w-190)/3,(view.layout.h-468)*.84f));
                     photo(i,side,side);
                     label(models[i],17,false,sub);
                     gap(3);
-                    button(FAMILY+i,"Choose model",164,PRIMARY);
+                    button(FAMILY+i,actions[i],150,PRIMARY);
                 }
             }
         }
     }
-    label("7.17  /  915H only     Check other models or extra sensor options with engineering.",16,true,sub);
+    label("7.17  /  915H only     Stop if the model or sensor options differ.",16,true,sub);
 }
 static void variant_view(void){
     label(family==0?"Both Zone models use GSS. Check for the final M on the label.":
@@ -173,7 +172,6 @@ static void variant_view(void){
             }
         }
     }
-    label("Review only  /  No device connection or programming",16,true,sub);
 }
 static void review_view(void){
     bool ms=family==MULTI;
@@ -182,16 +180,14 @@ static void review_view(void){
     CLAY_AUTO_ID({.layout={.sizing={GROW,FIX(29)},.childAlignment=MIDDLE}}){
         label(ms?"0.16.6  /  US  /  ARM ELF":"7.17  /  915H  /  Intel HEX",19,true,brand);
         spacer();
-        label("Candidate only  /  Programming disabled",17,true,orange);
+        label("Programming disabled",17,true,orange);
     }
     row(check,kit_files[selection].path,RECHECK,"Check again");
     if(ms){
-        row("Source archive","The standalone ELF and the nested US release ZIP contained the same firmware.",0,NULL);
-        row("Commissioning requires review","The archived ST-LINK workflow also writes device identity and keys to EEPROM.",0,NULL);
-        row("Practice a job","Try a barcode, choose a job type and rehearse success or failure.",REHEARSE,"Rehearse");
+        row("Practice an upgrade or a new installation","Scan a sample barcode to simulate a transfer without writing to a device.",REHEARSE,"Rehearse");
     }else{
-        row("Before service","Confirm the exact sensor options and region. Securely preserve the device join settings.",0,NULL);
-        row("Service tools","STM32CubeProgrammer over USB DFU and PuTTY at 115200 baud, 8N1.",PREFLIGHT,"Check DFU");
-        row("After service","Check join settings, ADR on and 15-minute reporting in ExactAire.",SERIAL_SETUP,"Serial setup");
+        row("Before service","Confirm the sensor options and region. Back up the join settings securely.",0,NULL);
+        row("USB bootloader","List DFU devices with STM32CubeProgrammer.",PREFLIGHT,"Check DFU");
+        row("Serial connection","Exit DFU and confirm the serial port before connecting at 115200 baud.",SERIAL_SETUP,"Serial setup");
     }
 }
