@@ -29,7 +29,7 @@ def pack(root, archive, *, stage_only=False, normalized=False):
     manifest = root/"SHA256SUMS"
     files = {}
     for path in root.rglob("*"):
-        if not path.is_file() or path.suffix in (".pdb",".log") or path.name=="preview.png" or path==manifest:
+        if not path.is_file() or path.suffix == ".log" or (path.suffix==".pdb" and path!=root/"tools/windows/modbus/modbus_configurator.pdb") or path.name=="preview.png" or path==manifest:
             continue
         name = path.relative_to(root).as_posix()
         if len(name)>439 or ".." in name or not re.fullmatch(r"[A-Za-z0-9 ._+/()-]+",name):

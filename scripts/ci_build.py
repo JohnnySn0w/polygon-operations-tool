@@ -1,5 +1,6 @@
 """Build both launcher hosts and a new portable ZIP from the pinned release dependencies."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,7 @@ import subprocess
 import tempfile
 import zipfile
 
+import modbus
 from firmware import entries, SOURCE
 from package import pack
 from release import REPOSITORY, SEED, SEED_HASH, config, digest, require, verify
@@ -27,11 +29,14 @@ def extract(archive, root, skip=()):
             path.chmod(0o755 if info.external_attr >> 16 & 0o111 else 0o644)
 
 
-def check_payload(seed, candidate):
+def check_payload(seed, candidate, replacements):
     """Allow only the launcher and its two guides to differ from the approved kit."""
     with zipfile.ZipFile(seed) as original, zipfile.ZipFile(candidate) as current:
-        require(set(original.namelist()) == set(current.namelist()), "Unexpected kit file list")
-        for name in set(original.namelist()) - REBUILT - {"SHA256SUMS"}:
+        expected = (set(original.namelist()) - modbus.OLD) | replacements.keys()
+        require(expected == set(current.namelist()), "Unexpected kit file list")
+        for name, sha in replacements.items():
+            require(hashlib.sha256(current.read(name)).hexdigest() == sha, f"Changed Modbus file: {name}")
+        for name in set(original.namelist()) - REBUILT - modbus.OLD - {"SHA256SUMS"}:
             require(original.read(name) == current.read(name), f"Changed fixed dependency: {name}")
         review = json.loads(current.read("firmware/review.json"))
         require(review["source_sha256"] == SOURCE, "Firmware source pin changed")
@@ -76,7 +81,8 @@ def build(seed, output):
     require(not output.exists(), "Use a fresh output path")
     with tempfile.TemporaryDirectory(dir=".cache") as folder:
         root = Path(folder).resolve() / "kit"
-        extract(seed, root, REBUILT | {"SHA256SUMS"})
+        extract(seed, root, REBUILT | modbus.OLD | {"SHA256SUMS"})
+        replacements = modbus.stage(root)
         build_hosts(root)
         shutil.copyfile("docs/build.md", root/"START-HERE.md")
         shutil.copyfile("docs/firmware-review.md", root/"FIRMWARE-REVIEW.md")
@@ -84,7 +90,7 @@ def build(seed, output):
         pack(root, candidate, normalized=True)
         details = {"bytes": candidate.stat().st_size, "sha256": digest(candidate)}
         verify(candidate, details)
-        check_payload(seed, candidate)
+        check_payload(seed, candidate, replacements)
         test_kit(candidate, root.parent / "extracted kit")
         shutil.move(candidate, output)
         return details
