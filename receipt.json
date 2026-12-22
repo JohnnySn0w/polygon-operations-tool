@@ -1,10 +1,15 @@
 {
+  "assets": [
+    "Polygon-Operations-v0.1.0-beta.2-windows-ubuntu-x64.zip",
+    "Polygon-Operations-v0.1.0-beta.2-windows-ubuntu-x64.zip.sha256"
+  ],
   "commit": "b91e8210d76d08cf1c1e705aa49fe43ed2673aa1",
   "repository": "JohnnySn0w/polygon-operations-tool",
-  "run": "51110776938",
+  "run": "51128400549",
   "sha256": "f304737cff7e58fc8d0590b9181dc2109b711776ef38446b62367db0a55203a8",
-  "source": "bbc25e9f025aa693efca99d8e3270d3549208044",
-  "state": "ready",
+  "source": "cd6db50b2fc65ba53f166da3a6fc7eb18bbb0a4c",
+  "state": "published",
   "tag": "v0.1.0-beta.2",
+  "url": "https://github.com/JohnnySn0w/polygon-operations-tool/releases/tag/v0.1.0-beta.2",
   "visibility": "public"
 }
