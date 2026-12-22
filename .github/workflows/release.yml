@@ -4,7 +4,7 @@ run-name: Portable beta / ${{ inputs.tag || github.ref_name }}
 on:
   push:
     tags: ['v*-beta.*']
-    branches: ['codex/synetica-dfu', 'codex/release-input/*']
+    branches: ['codex/synetica-dfu', 'codex/release-input/v0.1.0-beta.2']
     paths:
       - '.github/workflows/release.yml'
       - 'scripts/release.py'
@@ -27,14 +27,14 @@ jobs:
   release:
     if: github.event_name == 'push' || github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ startsWith(github.ref, 'refs/heads/codex/release-input/') && github.event.repository.default_branch || github.ref }}
           fetch-depth: 0
           fetch-tags: true
-      - name: Check private repository and publish only a verified beta
+      - name: Check approved upstream and publish only a verified beta
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}

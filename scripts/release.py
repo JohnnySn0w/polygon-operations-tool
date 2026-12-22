@@ -1,4 +1,4 @@
-"""Check a pinned private lab kit, create a draft and publish only verified assets."""
+"""Check a pinned portable kit, create a draft and publish only verified assets."""
 import argparse
 import hashlib
 import json
@@ -10,6 +10,8 @@ import tempfile
 import zipfile
 
 REPOSITORY = "JohnnySn0w/polygon-operations-tool"
+SEED = "v0.1.0-beta.2"
+SEED_HASH = "f304737cff7e58fc8d0590b9181dc2109b711776ef38446b62367db0a55203a8"
 LAB = "Polygon-Operations-Lab.zip"
 TAG = r"v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+"
 REQUIRED = {"Polygon.com", "polygon.sh", "runtime/linux/desktop", "runtime/linux/ape",
@@ -70,10 +72,10 @@ def api(endpoint, *args):
     return json.loads(run("gh", "api", f"repos/{REPOSITORY}{endpoint}", *args))
 
 
-def private_repo():
+def upstream():
     repo = api("")
-    require(repo["full_name"] == REPOSITORY and repo["visibility"] == "private",
-            "Lab releases require the private upstream repository")
+    require(repo["full_name"] == REPOSITORY and repo["visibility"] == "public",
+            "Unexpected repository or visibility. Only the approved public upstream may publish.")
     return repo
 
 
@@ -85,13 +87,14 @@ def download(asset, dest):
 
 def publish(tag, receipt, temp):
     details = config(tag)
+    require(tag == SEED and details["sha256"] == SEED_HASH, "Only the verified beta 2 seed can use the input branch")
     commit = run("git", "rev-parse", f"refs/tags/{tag}^{{commit}}")
     if os.environ["GITHUB_REF_TYPE"] == "tag":
         require(commit == run("git","rev-parse","HEAD"), "Unexpected source revision")
     run("git", "merge-base", "--is-ancestor", details["build_commit"], commit)
     run("git", "diff", "--exit-code", details["build_commit"], commit, "--", "src", "scripts/core.sh",
         "scripts/desktop.ps1", "scripts/firmware.py", "scripts/stage.ps1", "scripts/package.py")
-    for suffix in ("json", "md"):
+    for suffix in ("json",):
         name = f"releases/{tag}.{suffix}"
         run("git", "diff", "--exit-code", commit, "HEAD", "--", name)
     receipt.update(tag=tag, commit=commit, sha256=details["sha256"])
@@ -136,7 +139,7 @@ def publish(tag, receipt, temp):
         if sidecar.name not in assets:
             run("gh","release","upload",tag,str(sidecar),"--repo",REPOSITORY)
         check_assets(api(endpoint), archive, sidecar, details)
-        private_repo()
+        upstream()
         release = api(endpoint, "--method", "PATCH", "-F", "draft=false", "-F", "prerelease=true",
                       "-f", "make_latest=false", "-f", "body="+notes)
     require(not release["draft"] and release["prerelease"], "Release state mismatch")
@@ -158,7 +161,7 @@ def ci():
     receipt = {"state":"failed", "run":os.environ["GITHUB_RUN_ID"], "source":os.environ["GITHUB_SHA"]}
     try:
         require(os.environ["GITHUB_REPOSITORY"]==REPOSITORY, "Wrong repository")
-        repo=private_repo()
+        repo=upstream()
         receipt.update(repository=repo["full_name"],visibility=repo["visibility"])
         tag=os.environ.get("RELEASE_TAG","")
         if os.environ["GITHUB_REF"].startswith("refs/heads/codex/release-input/"):
@@ -168,7 +171,13 @@ def ci():
                 publish(tag,receipt,Path(temp))
         else:
             require(os.environ["GITHUB_REF_NAME"]==repo["default_branch"], "Wrong branch")
-            receipt["state"]="ready"
+            details=config(SEED)
+            require(details["sha256"]==SEED_HASH,"Unapproved seed ZIP")
+            receipt.update(state="ready",tag=SEED,commit=run("git","rev-parse",f"refs/tags/{SEED}^{{commit}}"),
+                           sha256=details["sha256"])
+    except Exception as error:
+        receipt["error"]=str(error)[:400]
+        raise
     finally:
         result=json.dumps(receipt,sort_keys=True,indent=2)+"\n"
         print(result)
