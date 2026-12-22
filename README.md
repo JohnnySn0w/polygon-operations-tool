@@ -6,6 +6,8 @@ Portable desktop launcher for a field technician's Windows and Ubuntu USB kit. O
 
 [Browse all eight screenshots](docs/screenshots/README.md)
 
+[Download the portable Windows and Ubuntu kit](https://github.com/JohnnySn0w/polygon-operations-tool/releases/tag/v0.1.0-beta.2) · [All releases](https://github.com/JohnnySn0w/polygon-operations-tool/releases)
+
 **Experimental.** The terminal starts with a virtual device. Commands sent after manually connecting to a live port can change device settings. The external utilities have their own controls. Use a trusted copy of the whole folder.
 
 | Read first | Purpose |
@@ -16,7 +18,7 @@ Portable desktop launcher for a field technician's Windows and Ubuntu USB kit. O
 | [Firmware review](docs/firmware-review.md) | Synetica model and sensor table, US multisensor release and commissioning gaps |
 | [Build and verification](docs/build.md) | Reproduce the proof of concept and check a USB kit |
 | [Bench results](docs/verification.md) | Observed platform behavior, checksums and remaining hardware checks |
-| [GitHub releases](docs/releases.md) | Publish and verify the tested private portable ZIP |
+| [GitHub releases](docs/releases.md) | Build, test and publish portable beta ZIPs in GitHub Actions |
 
 Target platforms for the proof are Windows x64 and Ubuntu x86-64. A shared executable does not make a Windows vendor application run on Linux.
 

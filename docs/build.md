@@ -10,7 +10,7 @@ Choose **Devices → Simulate USB** to see a shared STM32 ID. Simulation disable
 
 The Windows kit includes BlueEye Toolbox and the Rust Modbus configurator. The Ubuntu build includes the native Modbus configurator. **Open** starts the utility normally. **Offline** opens Modbus without starting its serial service. Confirm the device inside the application before working with hardware. BlueEye still needs Windows.
 
-**Synetica Firmware → Identify model** shows the enclosure families and model options. **Multisensor Firmware → Review image** shows the US candidate. Both screens are read-only. The optional private kit includes reference photos, candidate images and FIRMWARE-REVIEW.md. **Check again** repeats the selected file's size and CRC check. Without that payload the screens show missing files. Escape returns one level within the Synetica guide.
+**Synetica Firmware → Identify model** shows the enclosure families and model options. **Multisensor Firmware → Review image** shows the US candidate. Both screens are read-only. The full release bundle includes reference photos, candidate images and FIRMWARE-REVIEW.md. **Check again** repeats the selected file's size and CRC check. Without that payload the screens show missing files. Escape returns one level within the Synetica guide.
 
 The Linux configurator requires a graphical desktop with OpenGL, X11 or Wayland libraries, and libudev. The launch script defaults XDG_DATA_HOME to ~/.local/share when unset. Linux opening of bundled reference documents is unsupported in the upstream tool. The portable folder does not install graphics drivers or change serial device permissions.
 
@@ -77,7 +77,7 @@ wsl.exe -d Ubuntu --exec bash scripts/core.sh
 wsl.exe -d Ubuntu --exec python3 scripts/package.py
 ```
 
-For the private review build set POLYGON_DIST to dist-lab before building. Replace the final packaging command with the following commands. Use the original reviewed ZIP. Keep it outside the checkout and the portable directory.
+For a local full build set POLYGON_DIST to dist-lab before building. Replace the final packaging command with the following commands. Use the original reviewed ZIP. Keep it outside the checkout and the portable directory.
 
 ```powershell
 $source = (wsl.exe -d Ubuntu --exec wslpath -u "$HOME/Downloads/Firmware_Production.zip").Trim()
