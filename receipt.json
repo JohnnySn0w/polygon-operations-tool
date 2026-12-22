@@ -1,5 +1,10 @@
 {
-  "run": "51109576655",
-  "source": "b91e8210d76d08cf1c1e705aa49fe43ed2673aa1",
-  "state": "failed"
+  "commit": "b91e8210d76d08cf1c1e705aa49fe43ed2673aa1",
+  "repository": "JohnnySn0w/polygon-operations-tool",
+  "run": "51110776938",
+  "sha256": "f304737cff7e58fc8d0590b9181dc2109b711776ef38446b62367db0a55203a8",
+  "source": "bbc25e9f025aa693efca99d8e3270d3549208044",
+  "state": "ready",
+  "tag": "v0.1.0-beta.2",
+  "visibility": "public"
 }
