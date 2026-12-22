@@ -116,6 +116,15 @@ static bool present(void){
     }
     return SDL_RenderPresent(renderer);
 }
+static bool watch_child;
+static int port_error;
+static int native_error(void){
+#ifdef _WIN32
+    return (int)GetLastError();
+#else
+    return errno;
+#endif
+}
 static bool send_event(int event,int x,int y){
     Request q={event,x,y,devices,tray!=NULL,view,{.cube=cube.report}};
     if(event==KIT_EVENT) q.kit=kit_result;
@@ -124,6 +133,7 @@ static bool send_event(int event,int x,int y){
     if(fwrite(&q,sizeof(q),1,stdout)!=1 || fflush(stdout)) return false;
     if(event==STOP) return true;
     if(fread(&r,sizeof(r),1,stdin)!=1) return false;
+    watch_child=!!(r.flags&WATCH_CHILD);
     if(r.flags & PAINT){
         if(fread(pixels,frame_bytes(view.pixels),1,stdin)!=1 ||
            !SDL_UpdateTexture(texture,NULL,pixels,view.pixels.w*4) || !present()) return false;
@@ -137,6 +147,7 @@ static bool send_event(int event,int x,int y){
         PortMessage cmd;
         if(fread(&cmd,sizeof(cmd),1,stdin)!=1 || smoke) return false;
         port_message=serial_command(&cmd);
+        port_error=port_message.kind==PORT_ERROR || port_message.kind==PORT_LOST?native_error():0;
         port_changed=true;
     }
     SDL_SetCursor((r.flags & HAND) && hand ? hand : SDL_GetDefaultCursor());
@@ -225,9 +236,12 @@ int main(int argc,char **argv){
     smoke=argc==2 && strcmp(argv[1],"--smoke")==0;
     SDL_SetMainReady();
     SDL_SetAppMetadata("Polygon Operations Tool","0.1","com.polygon.operations");
+    int stage=1;
     if(!SDL_Init(SDL_INIT_VIDEO)) goto error;
+    stage=2;
     window=create_window();
     if(!window) goto error;
+    stage=3;
     renderer=SDL_CreateRenderer(window,"software");
     if(!renderer) goto error;
     hand=SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_POINTER);
@@ -237,7 +251,9 @@ int main(int argc,char **argv){
     if(icon) SDL_DestroySurface(icon);
     devices=inventory();
     if(!smoke) SDL_ShowWindow(window);
+    stage=4;
     if(!resize_view()) goto error;
+    stage=5;
     if(smoke) {
         fprintf(stderr,"SDL %s, USB mask %d, tray %s\n",SDL_GetCurrentVideoDriver(),devices,tray?"available":"unavailable");
         fprintf(stderr,"Launch %dx%d pixels, layout %dx%d\n",view.pixels.w,view.pixels.h,view.layout.w,view.layout.h);
@@ -297,15 +313,16 @@ int main(int argc,char **argv){
         }
         if(port_changed){
             port_changed=false;
-            if(!send_event(PORT_EVENT,0,0)) goto error;
+            if(!send_event(PORT_EVENT,0,port_error)) goto error;
         }
         if(serial_active()){
             char burst[1440];
             int n=serial_read(burst,sizeof(burst));
             if(n<0){
+                int error_code=native_error();
                 serial_close();
                 port_message=(PortMessage){.kind=PORT_LOST};
-                if(!send_event(PORT_EVENT,0,0)) goto error;
+                if(!send_event(PORT_EVENT,0,error_code)) goto error;
             }
             for(int i=0;i<n;){
                 int len=SDL_min(n-i,(int)sizeof(port_message.data));
@@ -317,6 +334,7 @@ int main(int argc,char **argv){
         }
         if(restore){ restore=false; show(); if(!send_event(HOME,0,0)) goto error; }
         if(SDL_GetTicks()>=next){
+            if(watch_child && !send_event(CHILD_POLL,0,0)) goto error;
             int mask=inventory();
             if(mask!=devices){
                 if(cube.report.state!=DFU_IDLE) cube_finish(&cube,DFU_STALE);
@@ -347,6 +365,7 @@ int main(int argc,char **argv){
     SDL_Quit();
     return 0;
 error:
+    send_event(STOP,stage,native_error());
     fprintf(stderr,"Polygon desktop error: %s\n",SDL_GetError());
     serial_close();
     if(worker) SDL_WaitThread(worker,NULL);

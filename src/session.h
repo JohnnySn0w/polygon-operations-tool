@@ -10,23 +10,29 @@ static bool transfer(int fd,void *p,size_t bytes,bool sending){
     return true;
 }
 static int desktop(bool smoke){
+    trace_event("desktop.start");
     int input[2],output[2],pid;
-    if(pipe2(input,O_CLOEXEC)||pipe2(output,O_CLOEXEC)){perror("pipe");return 1;}
+    if(pipe2(input,O_CLOEXEC)||pipe2(output,O_CLOEXEC)){trace_event("desktop.pipe_error errno=%d",errno);perror("pipe");return 1;}
     char *exe=IsWindows()?"runtime/windows/desktop.exe":"runtime/linux/desktop";
     posix_spawn_file_actions_t a;
     int rc=posix_spawn_file_actions_init(&a);
     if(!rc) rc=posix_spawn_file_actions_adddup2(&a,input[0],0);
     if(!rc) rc=posix_spawn_file_actions_adddup2(&a,output[1],1);
     if(!rc) rc=posix_spawn(&pid,exe,&a,NULL,(char *[]){exe,smoke?"--smoke":NULL,NULL},environ);
-    if(rc){fprintf(stderr,"Cannot start %s: %s\n",exe,strerror(rc));return 1;}
+    if(rc){trace_event("desktop.spawn_error errno=%d",rc);fprintf(stderr,"Cannot start %s: %s\n",exe,strerror(rc));return 1;}
     posix_spawn_file_actions_destroy(&a);
     close(input[0]);close(output[1]);
     Request q;
     int frames=0;
     bool stopped=false;
     while(transfer(output[0],&q,sizeof(q),false)){
-        if(q.event==STOP){stopped=true;break;}
-        if(q.event<START || q.event>PORT_EVENT || (q.devices&~(USB_FAMILIES|FAILED))) break;
+        if(q.event==STOP){
+            const char *stages[]={"normal","video","window","renderer","initial-frame","event-loop"};
+            if(q.x) trace_event("desktop.error stage=%s os_error=%d",(unsigned)q.x<6?stages[q.x]:"unknown",q.y);
+            stopped=true;
+            break;
+        }
+        if(q.event<START || q.event>CHILD_POLL || (q.devices&~(USB_FAMILIES|FAILED))) break;
         if(q.event==START || q.event==RESIZE){
             if(q.view.pixels.w<1 || q.view.pixels.w>MAX_W || q.view.pixels.h<1 || q.view.pixels.h>MAX_H ||
                q.view.layout.w<840 || q.view.layout.w>32000 || q.view.layout.h<670 || q.view.layout.h>32000) break;
@@ -45,8 +51,10 @@ static int desktop(bool smoke){
         }
     }
     close(input[1]);close(output[0]);
-    int status;
-    if(waitpid(pid,&status,0)!=pid || status || !stopped || !frames ||
+    int status=-1;
+    int child=waitpid(pid,&status,0);
+    trace_event("desktop.exit child=%d status=%#x frames=%d stopped=%d",child,status,frames,stopped);
+    if(child!=pid || status || !stopped || !frames ||
        (smoke && (frames<8 || ui.simulation || ui.page!=LIBRARY))) {
         fprintf(stderr,"Desktop session failed after %d frames\n",frames);
         return 1;
@@ -165,7 +173,9 @@ static int tests(void){
     CHECK(!click_control(GO_BACK) && ui.page==FAMILIES);
     update((Request){.event=BACK}); CHECK(ui.page==DEVICES);
     CHECK(!click_control(SIMULATE) && !ui.simulation);
-    CHECK(!click_control(SETUP) && !click_control(TOOL+1) && ui.page==DETAILS);
+    CHECK(!click_control(SETUP) && !click_control(SUPPORT) && ui.page==SUPPORT);
+    CHECK(!check_layout() && !click_control(GO_BACK) && ui.page==SETUP);
+    CHECK(!click_control(TOOL+1) && ui.page==DETAILS);
     CHECK(!click_control(GO_BACK) && ui.page==SETUP);
     CHECK(!click_control(CONSOLE) && console.demo);
     CHECK(!click_control(LIBRARY) && !console.demo);
@@ -238,6 +248,7 @@ static int tests(void){
             ui.page=page;
             CHECK(!check_layout());
         }
+        dispatch(SUPPORT); CHECK(!check_layout()); dispatch(GO_BACK);
         kit=(KitReport){.state=KIT_CHANGED,.errors=1,.path="tools/windows/blueeye/tools/connectivity_4.1.4_usb_with_s140.zip"};
         CHECK(!check_layout());
         dispatch(TOOL+2); CHECK(!check_layout());
@@ -285,6 +296,15 @@ int main(int argc,char **argv){
     if(!sep){fprintf(stderr,"Invalid executable location: %s\n",root);return 1;}
     *sep=0;
     if(chdir(root)){perror(root);return 1;}
+    if(argc==1 || (argc==2 && (!strcmp(argv[1],"--smoke") || !strcmp(argv[1],"--support") ||
+                               !strcmp(argv[1],"--support-modbus")))){
+        diagnostics_init(argc==1?"desktop":argv[1]);
+        if(argc==2 && strcmp(argv[1],"--smoke")){
+            bool ok=save_report(!strcmp(argv[1],"--support-modbus"));
+            puts(support.result);
+            return ok?0:1;
+        }
+    }
     if(argc==2 && !strcmp(argv[1],"--verify")){
         const char *host=IsWindows()?"runtime/windows/desktop.exe":"runtime/linux/desktop";
         int pid,code;
@@ -298,7 +318,9 @@ int main(int argc,char **argv){
     if(!arena) return 1;
     Clay_Initialize(Clay_CreateArenaWithCapacityAndMemory(size,arena),(Clay_Dimensions){view.layout.w,view.layout.h},
                     (Clay_ErrorHandler){.errorHandlerFunction=clay_error});
+    trace_event("renderer.loading");
     paint_init();
+    trace_event("renderer.ready");
     if(argc==1) return desktop(false);
     ui.testing=true;
     if(!strcmp(argv[1],"--smoke")) return desktop(true);
@@ -312,6 +334,7 @@ int main(int argc,char **argv){
         }
         if(argc>2 && !strcmp(argv[2],"devices")) dispatch(SIMULATE);
         if(argc>2 && !strcmp(argv[2],"package")) dispatch(SETUP);
+        if(argc>2 && !strcmp(argv[2],"diagnostics")) {dispatch(SETUP);dispatch(SUPPORT);}
         if(argc>2 && !strcmp(argv[2],"synetica")) dispatch(TOOL+2);
         if(argc>2 && !strcmp(argv[2],"models")) {dispatch(TOOL+2);dispatch(FAMILY+2);}
         if(argc>2 && !strcmp(argv[2],"review")) {dispatch(TOOL+2);dispatch(FAMILY+2);dispatch(MATCH+6);}
@@ -334,6 +357,6 @@ int main(int argc,char **argv){
         draw();
         return !snapshot("preview.png");
     }
-    fprintf(stderr,"Options: --test, --smoke, --verify, --snapshot [library|devices|package|synetica|models|review|multisensor|dfu|dfu-demo|serial|terminal|barcode|job|result] [WxH]\n");
+    fprintf(stderr,"Options: --test, --smoke, --support, --support-modbus, --verify, --snapshot [library|devices|package|diagnostics|synetica|models|review|multisensor|dfu|dfu-demo|serial|terminal|barcode|job|result] [WxH]\n");
     return 2;
 }

@@ -14,3 +14,5 @@ Firmware_Production.zip
 *.o
 *.pdb
 *.log
+Polygon-support-*.txt
+candidate.zip

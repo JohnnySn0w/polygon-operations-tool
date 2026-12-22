@@ -105,6 +105,8 @@ jobs:
           }
           python tests/kit.py 'Extracted kit'
           if ($LASTEXITCODE) { throw 'Kit failure tests failed' }
+          python tests/support.py 'Extracted kit'
+          if ($LASTEXITCODE) { throw 'Support report tests failed' }
 
   release:
     needs: [build, windows]

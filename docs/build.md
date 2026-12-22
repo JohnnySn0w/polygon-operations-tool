@@ -14,6 +14,18 @@ The Windows kit includes BlueEye Toolbox and the Rust Modbus configurator. The U
 
 The Linux configurator requires a graphical desktop with OpenGL, X11 or Wayland libraries, and libudev. The launch script defaults XDG_DATA_HOME to ~/.local/share when unset. Linux opening of bundled reference documents is unsupported in the upstream tool. The portable folder does not install graphics drivers or change serial device permissions.
 
+## Send a support report
+
+1. Reproduce the issue once. Note the time, the tool, what you clicked and what you expected. If the launcher closes, reopen it without starting another Modbus session.
+2. Open **Kit → Diagnostics**. Choose **Include Modbus** for a configurator problem or **Save report** for launcher events only.
+3. Find the new `Polygon-support-*.txt` beside `Polygon.com`. On read-only media, look in the local Logs folder shown on screen. Review the file, remove any sensitive information, and send it privately with the reproduction steps. Nothing uploads automatically.
+
+If the UI cannot start, run `./Polygon.com --support` in PowerShell or `sh polygon.sh --support` on Ubuntu from the kit folder. Use `--support-modbus` for the combined report. If the executable itself cannot run, collect the launcher logs manually.
+
+Launcher logs are under `%LOCALAPPDATA%\Polygon\Operations Tool\Logs` on Windows or `$XDG_DATA_HOME/Polygon/Operations Tool/Logs` on Linux (normally `~/.local/share/Polygon/Operations Tool/Logs`). The launcher keeps `launcher.log` and one rotated file, each about 512 KiB. Events include UTC time, elapsed milliseconds, build identifiers, startup, USB and tool state, exit codes, checks and serial errors. Launcher events omit commands, terminal output, serial payloads, hardware serial numbers and scanned labels.
+
+The combined report adds the last 512 KiB of the most recently modified Device Configurator session log, which uses local timestamps. It may include device identifiers, activity, local file paths or an earlier session. For longer history, use **Diagnostics → Activity log → Export diagnostics** inside Modbus. If the configurator never started, there may be no new Modbus log. Remove exported reports before passing a USB stick to someone else.
+
 ## Check a USB copy
 
 Open **Kit → Verify files** after extracting or copying the kit. The check runs in the background, hashes every listed file for both platforms and shows the first problem and total number of issues. Restore a failed copy from the trusted original and check again. For all failing paths use one of these commands from the extracted folder.
@@ -108,7 +120,7 @@ The GUI build requests the Windows subsystem from Cosmopolitan through GetMessag
 
 * **--test** checks ten viewport sizes, action hit boxes, VID/PID mapping, the arrival policy, simulated navigation, suppression of real tool starts and a child process that checks its working directory.
 * **--smoke** starts the desktop helper with a hidden SDL window, inventories USB identifiers, attempts to construct a tray menu, resizes twice and checks pixels on all four output edges. No firmware or hardware commands are sent.
-* **--snapshot library 1366x768** writes preview.png beside the executable using the actual Clay renderer. The view can also be devices, package, synetica, models, review, serial, multisensor, dfu, dfu-demo, terminal, barcode, job or result. Snapshots use illustrative device and CLI states.
+* **--snapshot library 1366x768** writes preview.png beside the executable using the actual Clay renderer. The view can also be devices, package, diagnostics, synetica, models, review, serial, multisensor, dfu, dfu-demo, terminal, barcode, job or result. Snapshots use illustrative device and CLI states.
 * scripts/test.ps1 compares the launcher checksum across operating systems. Repeat against an extracted folder whose name contains spaces. For a physical acceptance test repeat with different USB drive letters, a clean Ubuntu desktop and an unplugged network.
 
 The proof polls for known USB families every two seconds. It groups matching hardware of a given family, so a second identical device will not trigger a second arrival. A new family raises the window and shows the Devices view. There are no background writes, per-device rules, native toast notifications or auto-open yet. The renderer fits the available aspect ratio, caps the software frame at 2560 by 1600 and supports ASCII text. Kit status checks executables, selected BlueEye files and the presence of firmware images. It does not validate drivers. Treat the kit as a local, unsigned engineering build. Validate redistribution of vendor binaries, firmware, fonts, product images, third-party notices and source offers before field distribution.

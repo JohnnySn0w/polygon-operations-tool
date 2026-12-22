@@ -72,6 +72,7 @@ def test_kit(archive, root):
     for action in ("--test", "--smoke", "--verify"):
         subprocess.run(["sh", root/"polygon.sh", action], env=env, check=True, timeout=90)
     subprocess.run(["python3", "tests/kit.py", root], check=True, timeout=180)
+    subprocess.run(["python3", "tests/support.py", root], check=True, timeout=180)
 
 
 def build(seed, output):

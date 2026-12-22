@@ -25,6 +25,7 @@ static void rehearse_copy(int fault){
         practice.outcome==RUN_DEMO?"All bytes matched.":practice.outcome==DROP_DEMO?
         "Transfer interrupted.":"Copy differs from the source.");
     free(scratch);free(source);
+    trace_event("rehearsal.result provision=%d outcome=%d simulated_bytes=%zu",practice.provision,practice.outcome,sent);
     practice.step=RESULT;
 }
 static void type_code(char c){

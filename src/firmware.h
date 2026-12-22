@@ -113,6 +113,8 @@ static bool firmware_action(int id){
             selection=id-MATCH;
         }else if(id!=RECHECK || (ui.page!=REVIEW && ui.page!=PREFLIGHT && ui.page!=SERIAL_SETUP && ui.page!=REHEARSE)) return false;
         file_state=inspect_file(selection);
+        trace_event("firmware.check family=%d variant=%d result=%s",family,selection,
+                    file_state==MATCHED?"matched":file_state==DAMAGED?"damaged":"absent");
         ui.page=REVIEW;
     }
     return true;

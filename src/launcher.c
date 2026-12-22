@@ -67,9 +67,11 @@ static const char *terminal_path(void){
 static bool terminal_present(void){
     return !access(terminal_path(),IsWindows()?F_OK:X_OK);
 }
+#include "diagnostics.h"
 static int start_tool(const char *path,int *child,const char *option){
     char folder[PATH_MAX],exe[PATH_MAX];
-    if(!realpath(path,exe)) return errno;
+    trace_event("tool.start target=%s mode=%s",path,option?"offline":"normal");
+    if(!realpath(path,exe)){trace_event("tool.resolve_error errno=%d",errno);return errno;}
     strcpy(folder,exe);
     char *slash=strrchr(folder,'/');
     if(!slash) return EINVAL;
@@ -77,9 +79,10 @@ static int start_tool(const char *path,int *child,const char *option){
     // The Windows spawn backend cannot apply addchdir_np. The core has
     // one thread, so change directory only across the spawn itself.
     char home[PATH_MAX];
-    if(!getcwd(home,sizeof(home)) || chdir(folder)) return errno;
+    if(!getcwd(home,sizeof(home)) || chdir(folder)){trace_event("tool.cwd_error errno=%d",errno);return errno;}
     int rc=posix_spawn(child,exe,NULL,NULL,(char *[]){exe,(char *)option,NULL},environ);
-    if(chdir(home)){perror("Lost kit directory");exit(1);}
+    if(chdir(home)){trace_event("tool.restore_error errno=%d",errno);perror("Lost kit directory");exit(1);}
+    trace_event("tool.spawn result=%d pid=%d",rc,rc?0:*child);
     return rc;
 }
 
@@ -87,7 +90,7 @@ enum { LIBRARY=1, DEVICES, SETUP, MINIMIZE, SIMULATE, REFRESH, DETAILS, OFFLINE,
        FAMILIES, VARIANTS, REVIEW, RECHECK, PREFLIGHT, LIST_DFU, FIND_AGAIN,
        SERIAL_SETUP, OPEN_TERMINAL, VERIFY_KIT, GO_BACK,
        TOOL=20, FAMILY=30, MATCH=40, DEMO_NONE=60, DEMO_MANY, DEMO_EXPIRE, DEMO_FAILED,
-       CONSOLE=70 };
+       CONSOLE=70, SUPPORT=110, EXPORT_LOG, EXPORT_ALL };
 static struct {
     int page,device,focus,selected,origin;
     bool simulation,tray,testing;
@@ -118,7 +121,7 @@ enum { PLAIN, PRIMARY, SECONDARY };
 static void button(int id,const char *s,int w,int style){
     ui.controls[ui.count++]=id;
     bool hot=ui.focus==id;
-    int section=ui.page==DETAILS?ui.origin:
+    int section=ui.page==SUPPORT?SETUP:ui.page==DETAILS?ui.origin:
         ui.page==DEVICES || ui.page==SETUP || ui.page==CONSOLE?ui.page:LIBRARY;
     bool active=id==section;
     Clay_Color fill=style==PRIMARY?brand:active||hot?tint:style==SECONDARY?canvas:paper;
@@ -242,6 +245,7 @@ static void kit_view(void){
     }
 }
 static int parent_action(void){
+    if(ui.page==SUPPORT) return SETUP;
     if(ui.page==CONSOLE) return terminal_origin;
     if(ui.page==REHEARSE) return PREVIOUS_STEP;
     if(ui.page==PREFLIGHT || ui.page==SERIAL_SETUP) return RECHECK;
@@ -252,7 +256,7 @@ static int parent_action(void){
 }
 static void content(void){
     CLAY_AUTO_ID({.layout={.sizing={GROW,FIX(40)},.childAlignment=MIDDLE}}){
-        label(ui.page==LIBRARY?"Tool library":ui.page==DEVICES?"Devices":
+        label(ui.page==SUPPORT?"Diagnostics":ui.page==LIBRARY?"Tool library":ui.page==DEVICES?"Devices":
               ui.page==DETAILS?tools[ui.selected].name:ui.page==SETUP?"Portable kit":
               ui.page==PREFLIGHT?"USB DFU check":
               ui.page==SERIAL_SETUP?"Serial setup":ui.page==CONSOLE?"Serial terminal":
@@ -261,8 +265,12 @@ static void content(void){
               variants[selection].label,30,true,ink);
         spacer();
         if(ui.page==DEVICES && !ui.simulation) button(SIMULATE,"Simulate USB",144,PLAIN);
-        else if(ui.page==SETUP && kit.state!=KIT_BUSY)
-            button(VERIFY_KIT,kit.state?"Check again":"Verify files",128,PRIMARY);
+        else if(ui.page==SETUP){
+            CLAY_AUTO_ID({.layout={.childGap=12}}){
+                button(SUPPORT,"Diagnostics",125,PLAIN);
+                if(kit.state!=KIT_BUSY) button(VERIFY_KIT,kit.state?"Check again":"Verify files",128,PRIMARY);
+            }
+        }else if(ui.page==SUPPORT) button(GO_BACK,"Back to kit",138,PLAIN);
         else if(ui.page==CONSOLE && terminal_origin==SERIAL_SETUP)
             button(SERIAL_SETUP,"Serial setup",144,PLAIN);
         else if(ui.page>SETUP && ui.page!=CONSOLE)
@@ -295,6 +303,16 @@ static void content(void){
             ui.simulation || !available(0)?"View details":"Open BlueEye");
         if(mask()&FTDI) row("FTDI USB adapter","Check the device connected to the adapter before choosing a tool.",REFRESH,"All tools");
     }else if(ui.page==SETUP) kit_view();
+    else if(ui.page==SUPPORT){
+        label("Launcher " POLYGON_BUILD "     /     Modbus " MODBUS_BUILD,17,true,brand);
+        row("Launcher only","USB detection, tool launches, file checks and serial connection events.",EXPORT_LOG,"Save report");
+        row("Launcher + latest Modbus log","May include device IDs, local paths and activity from another session.",EXPORT_ALL,"Include Modbus");
+        label("Review the text file before sharing. Nothing is uploaded.",17,true,orange);
+        label(support.result[0]?support.result:"Reports are saved beside Polygon.com when writable.",16,true,ink);
+        label(support.failed?"Local logging unavailable or incomplete. Check permissions and free space.":
+              IsWindows()?"Logs folder: %LOCALAPPDATA%/Polygon/Operations Tool/Logs":
+              "Logs folder: $XDG_DATA_HOME/Polygon/Operations Tool/Logs",16,false,sub);
+    }
     else if(ui.page==FAMILIES) family_view();
     else if(ui.page==VARIANTS) variant_view();
     else if(ui.page==REVIEW) review_view();
@@ -352,10 +370,17 @@ static int hit(int x,int y){
     }
     return 0;
 }
+static const char *page_name(int page);
 static int dispatch(int id){
     message[0]=0;
     ui.focus=0;
     if(id==GO_BACK) id=parent_action();
+    if(id && id!=SEND_LINE) trace_event("action page=%s id=%d simulation=%d",page_name(ui.page),id,ui.simulation);
+    if(id==SUPPORT && ui.page==SETUP){ui.page=SUPPORT;support.result[0]=0;return 0;}
+    if((id==EXPORT_LOG || id==EXPORT_ALL) && ui.page==SUPPORT && !ui.testing){
+        save_report(id==EXPORT_ALL);
+        return 0;
+    }
     if(id==MINIMIZE) return HIDE;
     if(id>=TOOL && id<TOOL+4 && ui.page!=VARIANTS)
         ui.origin=ui.page==DEVICES || ui.page==SETUP?ui.page:LIBRARY;
@@ -365,6 +390,7 @@ static int dispatch(int id){
     }else if(id==REFRESH) ui.page=LIBRARY;
     else if(id>=LIBRARY && id<=SETUP) ui.page=id;
     else if(id==VERIFY_KIT && ui.page==SETUP && kit.state!=KIT_BUSY && !ui.testing){
+        trace_event("kit.verify start");
         kit=(KitReport){.state=KIT_BUSY};
         return CHECK_KIT;
     }else if(id==SERIAL_SETUP && (ui.page==REVIEW || ui.page==CONSOLE) && family!=MULTI) ui.page=SERIAL_SETUP;
@@ -387,6 +413,7 @@ static int dispatch(int id){
         if(!ui.simulation && !ui.testing) return FIND_CUBE;
     }else if(id==LIST_DFU && ui.page==PREFLIGHT && report.state!=DFU_BUSY){
         if(ui.simulation){
+            trace_event("dfu.simulation single");
             report=(DfuReport){.state=DFU_SINGLE,.count=1,.index="USB1",.serial="DEMO1234"};
         }else if(!ui.testing && report.source>=CUBE_INSTALLED && report.source<=CUBE_CUSTOM){
             report.state=DFU_BUSY;
@@ -396,11 +423,12 @@ static int dispatch(int id){
     else if(id==OFFLINE || (id>=TOOL && id<TOOL+2)){
         int i=id==OFFLINE?1:id-TOOL;
         if(ui.page==SETUP || !available(i) || ui.simulation || ui.testing){
+            trace_event("tool.details tool=%s state=%s",tools[i].name,availability[tool_status(i)]);
             ui.selected=i; ui.page=DETAILS;
             if(ui.simulation) strcpy(message,"Exit simulation to open real tools");
         }else{
             int err=0;
-            if(children[i]) strcpy(message,"This tool is already open");
+            if(children[i]){trace_event("tool.already_open pid=%d",children[i]);strcpy(message,"This tool is already open");}
             else if((err=start_tool(target(i),&children[i],id==OFFLINE?"--offline":NULL))) {
                 children[i]=0;
                 snprintf(message,sizeof(message),"Could not launch: %.42s",strerror(err));
@@ -409,33 +437,69 @@ static int dispatch(int id){
     }
     return 0;
 }
+static const char *page_name(int page){
+    switch(page){
+        case LIBRARY: return "library"; case DEVICES: return "devices"; case SETUP: return "kit";
+        case SUPPORT: return "diagnostics"; case DETAILS: return "details"; case CONSOLE: return "terminal";
+        case FAMILIES: return "synetica"; case VARIANTS: return "model"; case REVIEW: return "image";
+        case PREFLIGHT: return "dfu"; case SERIAL_SETUP: return "serial"; case REHEARSE: return "rehearsal";
+        default: return "unknown";
+    }
+}
+static void child_result(const char *name,int pid,int status){
+    trace_event("tool.exit tool=%s pid=%d status=%#x exit=%d signal=%d",name,pid,status,
+        WIFEXITED(status)?WEXITSTATUS(status):-1,WIFSIGNALED(status)?WTERMSIG(status):0);
+    snprintf(message,sizeof(message),status?"%s failed. See Kit / Diagnostics":"%s closed",name);
+}
 static int update(Request q){
     static bool tab_focus;
     int previous=ui.page;
     ui.tray=q.tray;
-    int flags=PAINT;
+    int flags=q.event==CHILD_POLL?0:PAINT;
     int old=ui.device;
     ui.device=q.devices;
+    if(q.event==START || q.event==RESIZE)
+        trace_event("display pixels=%dx%d layout=%dx%d tray=%d",view.pixels.w,view.pixels.h,view.layout.w,view.layout.h,ui.tray);
+    if(q.event==START || q.event==USB)
+        trace_event("usb mask=%d stm32=%d dfu=%d nordic=%d ftdi=%d failed=%d",q.devices,!!(q.devices&STM),
+            !!(q.devices&DFU),!!(q.devices&NORDIC),!!(q.devices&FTDI),!!(q.devices&FAILED));
     if(q.event==KIT_EVENT){
+        const char *states[]={"idle","busy","ok","changed","missing","invalid-manifest","unavailable"};
+        trace_event("kit.verify state=%s checked=%d errors=%d first_file=%.67s",
+                    (unsigned)q.kit.state<7?states[q.kit.state]:"unknown",q.kit.checked,q.kit.errors,q.kit.path);
         kit=q.kit;
         kit.path[sizeof(kit.path)-1]=0;
         if(ui.page!=SETUP) strcpy(message,kit.state==KIT_GOOD?"Kit check passed":"See Kit for file issues");
     }
-    if(terminal_pid && waitpid(terminal_pid,NULL,WNOHANG)==terminal_pid){
+    int status;
+    if(terminal_pid && waitpid(terminal_pid,&status,WNOHANG)==terminal_pid){
+        flags|=PAINT;
+        child_result("PuTTY",terminal_pid,status);
         terminal_pid=0;
-        strcpy(message,"PuTTY closed");
     }
     if(!ui.simulation && ui.page==PREFLIGHT && (q.event==CUBE_EVENT || q.event==USB)){
         report=q.cube;
+        const char *states[]={"idle","busy","none","single","multiple","error","unknown","timeout","stale"};
+        const char *sources[]={"missing","installed","portable","custom","bad-path"};
+        trace_event("dfu source=%s state=%s count=%d",
+            (unsigned)report.source<5?sources[report.source]:"unknown",
+            (unsigned)report.state<9?states[report.state]:"unknown",report.count);
         report.version[sizeof(report.version)-1]=0;
         report.index[sizeof(report.index)-1]=0;
         report.serial[sizeof(report.serial)-1]=0;
     }
-    for(int j=0;j<4;j++) if(children[j] && waitpid(children[j],NULL,WNOHANG)==children[j]) {
+    for(int j=0;j<4;j++) if(children[j] && waitpid(children[j],&status,WNOHANG)==children[j]) {
+        flags|=PAINT;
+        child_result(tools[j].name,children[j],status);
         children[j]=0;
-        snprintf(message,sizeof(message),"%s closed",tools[j].name);
     }
     if(q.event==PORT_EVENT){
+        if(q.port.kind==PORT_DATA) support.received+=q.port.length;
+        else {
+            const char *states[]={"empty","ready","connected","error","lost","data","closed"};
+            trace_event("serial.state %s os_error=%d ports=%d rx_bytes=%llu tx_requested=%llu",
+                (unsigned)q.port.kind<7?states[q.port.kind]:"unknown",q.y,q.port.length,support.received,support.sent);
+        }
         port_response(q.port);
         if(q.port.kind==PORT_DATA && q.x) flags=0;
     }else if(q.event==TEXT_EVENT || q.event==ERASE_CHAR){
@@ -490,10 +554,23 @@ static int update(Request q){
     if(previous==REHEARSE && (ui.page!=REHEARSE || (flags&HIDE))) reset_practice();
     if((ui.page==CONSOLE && can_type()) || (ui.page==REHEARSE && practice.step==SCAN_LABEL))
         flags|=TEXT_MODE;
+    if(q.event==ENTER && ui.page==REHEARSE && (practice.invalid || practice.overflow))
+        trace_event("rehearsal.invalid_input overflow=%d",practice.overflow);
+    if(previous!=ui.page) trace_event("page %s -> %s simulation=%d",page_name(previous),page_name(ui.page),ui.simulation);
+    if(terminal_pid || children[0] || children[1]) flags|=WATCH_CHILD;
+    if(flags&HIDE) trace_event("tray.hide");
+    if(flags&SCAN_USB) trace_event("dfu.list start");
+    if(flags&FIND_CUBE) trace_event("dfu.locate start");
+    if(flags&PORT_COMMAND){
+        if(outgoing.kind==PORT_WRITE) support.sent+=outgoing.length;
+        else trace_event("serial.command %s",outgoing.kind==PORT_OPEN?"open":outgoing.kind==PORT_CLOSE?"close":
+                         outgoing.kind==PORT_LIST?"list":"next");
+    }
     if(flags&PAINT) draw();
     return flags;
 }
 static void clay_error(Clay_ErrorData d){
+    trace_event("layout.error type=%d",d.errorType);
     fprintf(stderr,"Layout: %.*s\n",d.errorText.length,d.errorText.chars);
     exit(1);
 }

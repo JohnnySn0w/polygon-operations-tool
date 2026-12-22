@@ -32,6 +32,8 @@ def pack(root, archive, *, stage_only=False, normalized=False):
         if not path.is_file() or path.suffix == ".log" or (path.suffix==".pdb" and path!=root/"tools/windows/modbus/modbus_configurator.pdb") or path.name=="preview.png" or path==manifest:
             continue
         name = path.relative_to(root).as_posix()
+        if path.match("Polygon-support-*.txt"):
+            continue
         if len(name)>439 or ".." in name or not re.fullmatch(r"[A-Za-z0-9 ._+/()-]+",name):
             raise SystemExit(f"Unsupported kit filename: {name}")
         files[name] = sha256(path.read_bytes()).hexdigest()

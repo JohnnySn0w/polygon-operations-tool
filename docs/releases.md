@@ -9,8 +9,8 @@
 3. Once tests pass, create and push a fresh annotated tag from the reviewed commit. Use the next unused version in place of the example below.
 
 ```sh
-git tag -a v0.1.0-beta.3 -m "Polygon Operations Tool v0.1.0-beta.3"
-git push origin refs/tags/v0.1.0-beta.3
+git tag -a v0.1.0-beta.4 -m "Polygon Operations Tool v0.1.0-beta.4"
+git push origin refs/tags/v0.1.0-beta.4
 ```
 
 4. Check that all three jobs pass. Open [Releases](https://github.com/JohnnySn0w/polygon-operations-tool/releases) and look for the versioned `windows-ubuntu-x64.zip` and its `.sha256` under **Assets**. GitHub's source archives omit the bundled dependencies.
@@ -20,8 +20,9 @@ No local ZIP upload, per-version JSON, personal access token or extra Git branch
 ## What gets built
 
 * The Ubuntu runner checks pinned versions of Cosmopolitan, Zig, SDL headers, Clay and stb. It verifies the full beta 2 ZIP against its SHA-256 before extracting dependencies. The original production archive is never required on the runner.
-* CI builds the shared launcher and both native desktop executables from the tag. It includes the current start guide and firmware notes, regenerates SHA256SUMS and preserves Linux execute bits. The tool binaries, fonts, device photos, firmware, libraries and notices must match the approved dependency bundle byte for byte. Changes to its file list or firmware catalog fail the build.
-* Linux runs the layout, simulation, smoke and integrity tests on a fresh extraction. Windows downloads the same candidate, checks its SHA-256, extracts it and runs the corresponding tests. Hardware access is simulated. Intermediate artifacts expire after three days.
+* CI builds the shared launcher and both native desktop executables from the tag. It includes the current start guide and firmware notes, regenerates SHA256SUMS and preserves Linux execute bits. The remaining tools, fonts, device photos, firmware, libraries and notices must match the approved dependency bundle byte for byte. Changes to its file list or firmware catalog fail the build.
+* Modbus is updated separately. [scripts/modbus.py](../scripts/modbus.py) pins the official Windows ZIP digest and checks the executable, PDB and source commit. Linux builds the same revision with locked Cargo dependencies. Each Modbus file is checked against its staged digest. Update the tag, source commit and ZIP hash together for the next configurator release.
+* Both test jobs run the configurator offline in isolated storage and exercise the diagnostic report, rotation and failure paths. Linux runs the layout, simulation, smoke and integrity tests on a fresh extraction. Windows downloads the same candidate, checks its SHA-256, extracts it and runs the corresponding tests. Hardware access is simulated. Intermediate artifacts expire after three days.
 * The publisher checks the tag and the candidate digest, creates a prerelease draft, uploads the ZIP and checksum, and downloads and verifies both before and after publication. Only the approved public repository can publish. The release job summary and the `codex/release-status` branch record the outcome. A branch run reports `tested` and a successful tag run reports `published`.
 
 ## Recovery and maintenance
@@ -33,7 +34,7 @@ No local ZIP upload, per-version JSON, personal access token or extra Git branch
 
 ## Reproduce the build on Linux x64
 
-Use a clean checkout with Bash, curl, Python 3 and Git. The toolchain setup extracts the compiler under `~/.cache` and prepares build files under `.cache`.
+Use a clean checkout with Bash, curl, Python 3, Git, Rust 1.91, pkg-config, libudev development headers and a populated Cargo cache for the pinned Modbus source. On a clean machine, follow the dependency setup in the workflow and fetch the locked Cargo dependencies first. The toolchain setup extracts the compiler under `~/.cache` and prepares build files under `.cache`.
 
 ```sh
 python3 tests/release_checks.py

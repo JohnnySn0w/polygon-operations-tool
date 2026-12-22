@@ -6,7 +6,9 @@ Portable desktop launcher for a field technician's Windows and Ubuntu USB kit. O
 
 [Browse all eight screenshots](docs/screenshots/README.md)
 
-[Download the portable Windows and Ubuntu kit](https://github.com/JohnnySn0w/polygon-operations-tool/releases/tag/v0.1.0-beta.2) · [All releases](https://github.com/JohnnySn0w/polygon-operations-tool/releases)
+[Download the portable Windows and Ubuntu kit](https://github.com/JohnnySn0w/polygon-operations-tool/releases/tag/v0.1.0-beta.3) · [All releases](https://github.com/JohnnySn0w/polygon-operations-tool/releases)
+
+**Need help with a device?** Reproduce the problem, open **Kit → Diagnostics** and choose **Include Modbus** or **Save report**. Review the timestamped text file before sending it privately. [Report locations and startup troubleshooting](docs/build.md#send-a-support-report)
 
 **Experimental.** The terminal starts with a virtual device. Commands sent after manually connecting to a live port can change device settings. The external utilities have their own controls. Use a trusted copy of the whole folder.
 
