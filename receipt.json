@@ -1,11 +1,5 @@
 {
-  "commit": "0722a13d52609aa428f99a31ea107120fbaca6f8",
-  "repository": "JohnnySn0w/polygon-operations-tool",
-  "run": "50911997668",
-  "sha256": "9e5d2e754ef3cc2a29ed87fea2ee59b2f2b288644699970e025f910fbf2660ef",
-  "source": "0722a13d52609aa428f99a31ea107120fbaca6f8",
-  "state": "draft",
-  "tag": "v0.1.0-beta.1",
-  "url": "https://github.com/JohnnySn0w/polygon-operations-tool/releases/tag/untagged-a68c6415be572b539d1c",
-  "visibility": "private"
+  "run": "51109576428",
+  "source": "b91e8210d76d08cf1c1e705aa49fe43ed2673aa1",
+  "state": "failed"
 }
