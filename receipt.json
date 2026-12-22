@@ -1,13 +1,18 @@
 {
-  "bytes": 172536071,
+  "assets": [
+    "Polygon-Operations-v0.1.0-beta.3-windows-ubuntu-x64.zip",
+    "Polygon-Operations-v0.1.0-beta.3-windows-ubuntu-x64.zip.sha256"
+  ],
+  "bytes": 172536068,
   "commit": "76ed400360c52c2116c20d97f4664e3559b485d7",
   "linux": "success",
   "repository": "JohnnySn0w/polygon-operations-tool",
-  "run": "51137252272",
-  "sha256": "68d20e097e0cde461d6d64a5278b46d0542c22968bf64683be9e35f7ba816a30",
+  "run": "51137252306",
+  "sha256": "41b71dbd50c09c45a09657c55485c0b3dc0b648357529d0cfa4ef01b316faf92",
   "source": "76ed400360c52c2116c20d97f4664e3559b485d7",
-  "state": "tested",
-  "tag": "",
+  "state": "published",
+  "tag": "v0.1.0-beta.3",
+  "url": "https://github.com/JohnnySn0w/polygon-operations-tool/releases/tag/v0.1.0-beta.3",
   "visibility": "public",
   "windows": "success"
 }
