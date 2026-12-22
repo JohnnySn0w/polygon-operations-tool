@@ -4,47 +4,130 @@ run-name: Portable beta / ${{ inputs.tag || github.ref_name }}
 on:
   push:
     tags: ['v*-beta.*']
-    branches: ['codex/synetica-dfu', 'codex/release-input/v0.1.0-beta.2']
-    paths:
-      - '.github/workflows/release.yml'
-      - 'scripts/release.py'
-      - 'releases/**'
+    branches: ['codex/synetica-dfu']
+    paths: ['.github/workflows/release.yml', 'scripts/**', 'src/**', 'tests/**', 'releases/**']
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing beta tag to verify and publish
-        required: true
+        description: Existing beta tag to build and publish, or leave blank to test only
+        required: false
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: portable-release
+  group: portable-${{ inputs.tag || github.ref }}
   cancel-in-progress: false
 
 jobs:
-  release:
-    if: github.event_name == 'push' || github.ref_name == github.event.repository.default_branch
+  build:
+    if: github.repository == 'JohnnySn0w/polygon-operations-tool' && (github.event_name == 'push' || github.ref_name == github.event.repository.default_branch)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      sha256: ${{ steps.bundle.outputs.sha256 }}
+      commit: ${{ steps.bundle.outputs.commit }}
+      artifact: ${{ steps.bundle.outputs.artifact }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ startsWith(github.ref, 'refs/heads/codex/release-input/') && github.event.repository.default_branch || github.ref }}
           fetch-depth: 0
-          fetch-tags: true
-      - name: Check approved upstream and publish only a verified beta
+          persist-credentials: false
+      - name: Select the exact source revision
+        env:
+          REQUESTED_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$REQUESTED_TAG" ]]; then
+            [[ "$REQUESTED_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
+            git checkout --detach "refs/tags/$REQUESTED_TAG"
+          fi
+          git merge-base --is-ancestor refs/tags/v0.1.0-beta.2 HEAD
+      - name: Test release checks
+        run: python3 tests/release_checks.py
+      - name: Prepare pinned toolchain
+        run: bash scripts/ci-toolchain.sh
+      - name: Compile, package and test the extracted kit
+        id: bundle
+        run: |
+          set -euo pipefail
+          python3 scripts/ci_build.py --download candidate.zip
+          echo "sha256=$(sha256sum candidate.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "artifact=portable-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: ${{ steps.bundle.outputs.artifact }}
+          path: candidate.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+
+  windows:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.build.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+      - name: Test the same archive on native Windows
+        shell: pwsh
+        env:
+          EXPECTED: ${{ needs.build.outputs.sha256 }}
+          SDL_VIDEO_DRIVER: dummy
+        run: |
+          $ErrorActionPreference='Stop'
+          if ((Get-FileHash candidate.zip).Hash -ne $env:EXPECTED) { throw 'Candidate digest changed' }
+          New-Item -ItemType Directory -Path .cache -Force | Out-Null
+          Expand-Archive candidate.zip -DestinationPath 'Extracted kit'
+          foreach ($mode in '--verify','--test','--smoke') {
+              $process=Start-Process -FilePath (Resolve-Path 'Extracted kit/Polygon.com') -ArgumentList $mode -WindowStyle Hidden -PassThru -RedirectStandardOutput .cache/stdout -RedirectStandardError .cache/stderr
+              if (!$process.WaitForExit(90000)) { throw "Timeout in $mode" }
+              Get-Content .cache/stdout,.cache/stderr
+              if ($process.ExitCode) { throw "$mode failed" }
+          }
+          python tests/kit.py 'Extracted kit'
+          if ($LASTEXITCODE) { throw 'Kit failure tests failed' }
+
+  release:
+    needs: [build, windows]
+    if: always() && needs.build.result != 'skipped' && !cancelled()
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency: portable-publisher
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        if: needs.build.result == 'success' && needs.windows.result == 'success'
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+      - name: Verify candidate and publish only on a beta tag
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+          BUILD_COMMIT: ${{ needs.build.outputs.commit }}
+          CANDIDATE_SHA256: ${{ needs.build.outputs.sha256 }}
+          LINUX_RESULT: ${{ needs.build.result }}
+          WINDOWS_RESULT: ${{ needs.windows.result }}
         run: python3 scripts/release.py ci
       - name: Save release receipt for SSH clients
         if: always()
         shell: bash
         run: |
           set -euo pipefail
-          test -f "$RUNNER_TEMP/receipt.json"
+          if [[ ! -f "$RUNNER_TEMP/receipt.json" ]]; then
+            printf '{"run":"%s","state":"failed","error":"Check workflow logs"}\n' "$GITHUB_RUN_ID" > "$RUNNER_TEMP/receipt.json"
+          fi
           cat "$RUNNER_TEMP/receipt.json" >> "$GITHUB_STEP_SUMMARY"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'

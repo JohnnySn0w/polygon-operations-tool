@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import zipfile
@@ -50,16 +51,16 @@ def config(tag):
 
 def verify(path, details):
     require(path.stat().st_size == details["bytes"] and digest(path) == details["sha256"],
-            "ZIP does not match the pinned lab build")
+            "ZIP does not match the tested build")
     with zipfile.ZipFile(path) as z:
         names = set(z.namelist())
-        require(len(names) == len(z.infolist()) and REQUIRED <= names, "Missing or duplicate members")
+        require(len(names) == len(z.infolist()) == len({n.casefold() for n in names}) and REQUIRED <= names, "Missing or duplicate members")
         lines = z.read("SHA256SUMS").decode("ascii").splitlines()
         require(lines[0] == f"# Polygon kit v1 {len(names)-1}" and len(lines) == len(names),
                 "Invalid manifest length")
         for name, line in zip(sorted(names-{"SHA256SUMS"}), lines[1:]):
             require(re.fullmatch(r"[A-Za-z0-9 ._+/()-]+", name) and ".." not in name
-                    and not name.startswith("/"), "Unsupported ZIP path")
+                    and not name.startswith("/") and all(part not in ("", ".") for part in name.split("/")), "Unsupported ZIP path")
             require(line == hashlib.sha256(z.read(name)).hexdigest()+"  "+name,
                     f"Manifest mismatch for {name}")
         for name in ("Polygon.com", "polygon.sh", "runtime/linux/ape", "runtime/linux/desktop",
@@ -85,103 +86,132 @@ def download(asset, dest):
                         f"repos/{REPOSITORY}/releases/assets/{asset['id']}"], stdout=file, check=True)
 
 
-def publish(tag, receipt, temp):
-    details = config(tag)
-    require(tag == SEED and details["sha256"] == SEED_HASH, "Only the verified beta 2 seed can use the input branch")
-    commit = run("git", "rev-parse", f"refs/tags/{tag}^{{commit}}")
-    if os.environ["GITHUB_REF_TYPE"] == "tag":
-        require(commit == run("git","rev-parse","HEAD"), "Unexpected source revision")
-    run("git", "merge-base", "--is-ancestor", details["build_commit"], commit)
-    run("git", "diff", "--exit-code", details["build_commit"], commit, "--", "src", "scripts/core.sh",
-        "scripts/desktop.ps1", "scripts/firmware.py", "scripts/stage.ps1", "scripts/package.py")
-    for suffix in ("json",):
-        name = f"releases/{tag}.{suffix}"
-        run("git", "diff", "--exit-code", commit, "HEAD", "--", name)
-    receipt.update(tag=tag, commit=commit, sha256=details["sha256"])
-    filename = f"Polygon-Operations-{tag}-windows-ubuntu-x64.zip"
-    archive = temp / filename
-    sidecar = temp / (filename+".sha256")
-    sidecar.write_bytes((details["sha256"]+"  "+filename+"\n").encode())
-    notes = Path(f"releases/{tag}.md").read_text(encoding="utf-8")
-    notes += f"\n\nBuild commit \x60{details['build_commit']}\x60\n\nZIP SHA-256 \x60{details['sha256']}\x60\n"
-    pages = api("/releases?per_page=100", "--paginate", "--slurp")
-    matches = [r for page in pages for r in page if r["tag_name"] == tag]
-    require(len(matches) <= 1, "Ambiguous release")
-    release = matches[0] if matches else api("/releases", "--method", "POST", "-f", "tag_name="+tag,
-        "-f", f"name=Polygon Operations Tool {tag}", "-f", "body="+notes, "-F", "draft=true",
-        "-F", "prerelease=true", "-f", "make_latest=false")
-    receipt["url"] = release["html_url"]
-    endpoint = f"/releases/{release['id']}"
-    assets = {asset["name"]: asset for asset in release["assets"]}
-    require(set(assets) <= {LAB, filename, sidecar.name} and not (LAB in assets and filename in assets),
-            "Unexpected or duplicate release files")
-    if release["draft"]:
-        if LAB in assets or filename in assets:
-            asset = assets.get(LAB) or assets[filename]
-            download(asset, archive)
-            verify(archive, details)
-            if asset["name"] == LAB:
-                api(f"/releases/assets/{asset['id']}", "--method", "PATCH", "-f", "name="+filename)
-        else:
-            ref = "refs/remotes/origin/codex/release-input/"+tag
-            if subprocess.run(["git","show-ref","--verify","--quiet",ref]).returncode:
-                receipt["state"] = "draft"
-                print("Attach the tested ZIP to the draft and run this workflow again with the tag.")
-                return
-            # Read opaque blobs from the separate input ref. Never execute its contents.
-            parts = [p for p in run("git","ls-tree","--name-only",ref).splitlines() if p!=".github"]
-            require(parts and parts == [f"part-{i:04d}" for i in range(len(parts))], "Invalid input parts")
-            with archive.open("wb") as dest:
-                for part in parts:
-                    subprocess.run(["git","show",ref+":"+part],stdout=dest,check=True)
-            verify(archive, details)
-            run("gh","release","upload",tag,str(archive),"--repo",REPOSITORY)
-        if sidecar.name not in assets:
-            run("gh","release","upload",tag,str(sidecar),"--repo",REPOSITORY)
-        check_assets(api(endpoint), archive, sidecar, details)
-        upstream()
-        release = api(endpoint, "--method", "PATCH", "-F", "draft=false", "-F", "prerelease=true",
-                      "-f", "make_latest=false", "-f", "body="+notes)
-    require(not release["draft"] and release["prerelease"], "Release state mismatch")
-    check_assets(api(endpoint), archive, sidecar, details)
-    receipt.update(state="published", url=release["html_url"], assets=[filename,sidecar.name])
+def pinned_candidate(path, sha, commit):
+    require(re.fullmatch("[a-f0-9]{40}", commit) and re.fullmatch("[a-f0-9]{64}", sha),
+            "Missing or invalid build outputs")
+    details = {"bytes": path.stat().st_size, "sha256": sha, "build_commit": commit}
+    verify(path, details)
+    return details
+
+
+def notes_for(tag, filename, details):
+    path = f"releases/{tag}.md"
+    commit = details["build_commit"]
+    listing = run("git", "ls-tree", "--name-only", commit, "--", path)
+    if listing:
+        text = run("git", "show", f"{commit}:{path}")
+    else:
+        text = (f"## Polygon Operations Tool {tag}\n\n"
+                f"Download **{filename}** from **Assets** and extract the entire folder. "
+                "Run `Polygon.com` on Windows x64 or `sh polygon.sh` on Ubuntu x86-64. "
+                "Choose **Kit → Verify files** after copying to USB.\n\n"
+                "This unsigned beta includes the bundled tools and reviewed firmware. "
+                "Live ports and external utilities can change hardware.")
+    return (f"{text}\n\nBuild commit `{commit}`\n\n"
+            f"ZIP SHA-256 `{details['sha256']}`\n")
+
+
+def existing_pin(release, commit):
+    # On a retry, a previous successful build of this tag can have different linker bytes.
+    # Never replace it. Its original build and asset must still agree with the saved receipt.
+    body = release["body"] or ""
+    hashes = re.findall(r"^ZIP SHA-256 `([0-9a-f]{64})`$", body, re.M)
+    commits = re.findall(r"^Build commit `([0-9a-f]{40})`$", body, re.M)
+    require(commits == [commit] and len(hashes) == 1, "Existing release has a different source or no unique checksum")
+    return hashes[0]
+
+
+def asset_map(release, archive, sidecar):
+    assets = {a["name"]: a for a in release["assets"]}
+    require(len(assets) == len(release["assets"]) and set(assets) <= {archive.name, sidecar.name},
+            "Unexpected or duplicate release assets")
+    require(not assets or archive.name in assets, "Release has a checksum without its ZIP")
+    return assets
 
 
 def check_assets(release, archive, sidecar, details):
-    assets = {a["name"]: a for a in release["assets"]}
-    require(set(assets)=={archive.name,sidecar.name}, "Missing or unexpected release assets")
+    assets = asset_map(release, archive, sidecar)
+    require(len(assets) == 2, "Missing release assets")
     download(assets[archive.name], archive)
     verify(archive, details)
     checksum = sidecar.with_suffix(".check")
     download(assets[sidecar.name], checksum)
-    require(checksum.read_bytes()==sidecar.read_bytes(), "Release checksum mismatch")
+    require(checksum.read_bytes() == sidecar.read_bytes(), "Release checksum mismatch")
+
+
+def publish(tag, receipt, temp, candidate, details):
+    require(re.fullmatch(TAG, tag), "Malformed beta tag")
+    commit = details["build_commit"]
+    require(run("git", "rev-parse", f"refs/tags/{tag}^{{commit}}") == commit, "Tag moved during build")
+    run("git", "merge-base", "--is-ancestor", f"refs/tags/{SEED}", commit)
+    require(tag != SEED, "The bootstrap release is pinned and cannot be rebuilt")
+    receipt.update(tag=tag, commit=commit)
+    archive = temp / f"Polygon-Operations-{tag}-windows-ubuntu-x64.zip"
+    sidecar = temp / (archive.name + ".sha256")
+    pages = api("/releases?per_page=100", "--paginate", "--slurp")
+    matches = [r for page in pages for r in page if r["tag_name"] == tag]
+    require(len(matches) <= 1, "Ambiguous release")
+    notes = notes_for(tag, archive.name, details)
+    release = matches[0] if matches else api(
+        "/releases", "--method", "POST", "-f", "tag_name="+tag,
+        "-f", f"name=Polygon Operations Tool {tag}", "-f", "body="+notes,
+        "-F", "draft=true", "-F", "prerelease=true", "-f", "make_latest=false")
+    receipt["url"] = release["html_url"]
+    endpoint = f"/releases/{release['id']}"
+    assets = asset_map(release, archive, sidecar)
+    if assets:
+        sha = existing_pin(release, commit)
+        details = dict(details, sha256=sha, bytes=assets[archive.name]["size"])
+        notes = notes_for(tag, archive.name, details)
+        download(assets[archive.name], archive)
+        verify(archive, details)
+    elif release["draft"]:
+        if release.get("body") != notes:
+            existing_pin(release, commit)
+            api(endpoint, "--method", "PATCH", "-f", "body="+notes)
+        shutil.copyfile(candidate, archive)
+        run("gh", "release", "upload", tag, str(archive), "--repo", REPOSITORY)
+    receipt.update(sha256=details["sha256"], bytes=details["bytes"])
+    sidecar.write_bytes((details["sha256"]+"  "+archive.name+"\n").encode())
+    if release["draft"]:
+        if sidecar.name not in assets:
+            run("gh", "release", "upload", tag, str(sidecar), "--repo", REPOSITORY)
+        check_assets(api(endpoint), archive, sidecar, details)
+        upstream()
+        remote = run("git", "ls-remote", "origin", f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}")
+        require(remote and remote.splitlines()[-1].split()[0] == commit, "Tag changed before publication")
+        release = api(endpoint, "--method", "PATCH", "-F", "draft=false", "-F", "prerelease=true",
+                      "-f", "make_latest=false", "-f", "body="+notes)
+    require(not release["draft"] and release["prerelease"], "Release state mismatch")
+    check_assets(api(endpoint), archive, sidecar, details)
+    receipt.update(state="published", url=release["html_url"], assets=[archive.name, sidecar.name])
 
 
 def ci():
-    receipt = {"state":"failed", "run":os.environ["GITHUB_RUN_ID"], "source":os.environ["GITHUB_SHA"]}
+    receipt = {"state": "failed", "run": os.environ["GITHUB_RUN_ID"], "source": os.environ["GITHUB_SHA"]}
     try:
-        require(os.environ["GITHUB_REPOSITORY"]==REPOSITORY, "Wrong repository")
-        repo=upstream()
-        receipt.update(repository=repo["full_name"],visibility=repo["visibility"])
-        tag=os.environ.get("RELEASE_TAG","")
-        if os.environ["GITHUB_REF"].startswith("refs/heads/codex/release-input/"):
-            tag=os.environ["GITHUB_REF_NAME"].split("/")[-1]
+        require(os.environ["GITHUB_REPOSITORY"] == REPOSITORY, "Wrong repository")
+        repo = upstream()
+        tag = os.environ.get("RELEASE_TAG", "")
+        receipt.update(repository=repo["full_name"], visibility=repo["visibility"], tag=tag,
+                       linux=os.environ["LINUX_RESULT"], windows=os.environ["WINDOWS_RESULT"])
+        require(receipt["linux"] == receipt["windows"] == "success", "Both platform jobs must pass")
+        candidate = Path("candidate.zip")
+        details = pinned_candidate(candidate, os.environ["CANDIDATE_SHA256"], os.environ["BUILD_COMMIT"])
+        receipt.update(commit=details["build_commit"], sha256=details["sha256"], bytes=details["bytes"])
         if tag:
             with tempfile.TemporaryDirectory() as temp:
-                publish(tag,receipt,Path(temp))
+                publish(tag, receipt, Path(temp), candidate, details)
         else:
-            require(os.environ["GITHUB_REF_NAME"]==repo["default_branch"], "Wrong branch")
-            details=config(SEED)
-            require(details["sha256"]==SEED_HASH,"Unapproved seed ZIP")
-            receipt.update(state="ready",tag=SEED,commit=run("git","rev-parse",f"refs/tags/{SEED}^{{commit}}"),
-                           sha256=details["sha256"])
+            require(os.environ["GITHUB_REF_NAME"] == repo["default_branch"], "Wrong branch")
+            receipt["state"] = "tested"
     except Exception as error:
-        receipt["error"]=str(error)[:400]
+        receipt["error"] = str(error)[:400]
         raise
     finally:
-        result=json.dumps(receipt,sort_keys=True,indent=2)+"\n"
+        result = json.dumps(receipt, sort_keys=True, indent=2)+"\n"
         print(result)
-        (Path(os.environ["RUNNER_TEMP"])/"receipt.json").write_text(result,encoding="utf-8")
+        (Path(os.environ["RUNNER_TEMP"])/"receipt.json").write_text(result, encoding="utf-8")
 
 
 if __name__ == "__main__":
