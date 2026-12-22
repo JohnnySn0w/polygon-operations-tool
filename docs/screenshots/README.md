@@ -12,12 +12,14 @@ These 1280 × 800 Windows captures show the current source build with the full l
 | **Serial terminal** | **Portable kit** |
 | [![Demo terminal showing status and version replies](terminal.png)](terminal.png) | [![Bundled applications and firmware with the Verify files action](package.png)](package.png) |
 
+[See the Diagnostics screen and report instructions](../remote-support.md) for beta 3.
+
 ## Refresh the gallery
 
 From the repository root, run the [capture script](../../scripts/screenshots.ps1) in PowerShell with the path to a freshly built, staged Windows lab kit.
 
 ```powershell
-./scripts/screenshots.ps1 -Kit dist-ui
+./scripts/screenshots.ps1 -Kit dist-beta3
 ```
 
 The script calls the launcher's `--snapshot` renderer and copies each `preview.png` here. Review the images before committing. The script overwrites the preview in the selected kit.
